@@ -49,7 +49,7 @@ function stamp(){ var d = new Date(); return d.getDate()+' '+MS[d.getMonth()]+',
 
 /* ---------- форматирование ---------- */
 function fmtP(v){ return Number.isInteger(v) ? String(v) : v.toFixed(2).replace('.', ','); }
-function money(v){ return fmtP(Math.round(v*100)/100) + ' руб.'; }
+function money(v){ return fmtP(Math.round(v*100)/100) + ' Br'; }
 function parseP(s){ var v = parseFloat(String(s).replace(',', '.')); return (isFinite(v) && v > 0) ? Math.round(v*100)/100 : NaN; }
 function fullName(u){ return esc(u.surname + ' ' + u.name + (u.patr ? ' ' + u.patr : '')); }
 function maskId(s){ return s ? s.slice(0,3) + '•••••••••' + s.slice(-2) : 'не указан'; }

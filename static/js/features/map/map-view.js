@@ -91,7 +91,7 @@ function legacyLayoutNotice(){return SPOT_DATA.legacyAvailable ? '<div class="do
 function pickBar(){
   if(!state.pick) return '';
   var z = zone(state.sel), k = z ? z.bays.findIndex(function(b){return b.id===state.spot;}) : -1;
-  var cur = k >= 0 ? 'Выбрано: '+esc(z.name)+', место №'+z.bays[k].num : 'Нажмите на своё место на карте или в ряду мест';
+  var cur = k >= 0 ? 'Выбрано: '+esc(z.name)+', место №'+z.bays[k].num : 'Нажмите на своё место на карте';
   return '<div class="pickbar" role="status"><div class="pt"><b>'+(state.pick === 'offer' ? 'Какое место сдаёте?' : 'Где ваше место?')+'</b><span>'+cur+'</span></div>' +
     '<button type="button" class="cta"'+A('pickdone')+(k < 0 ? ' disabled' : '')+'>Готово</button><button type="button" class="cta ghost"'+A('pickcancel')+'>Отмена</button></div>';
 }
@@ -100,12 +100,13 @@ function mapView(){
 
   var legacyNotice=legacyLayoutNotice();
   var layers = [['places','Места','pin'],['streets','Улицы','park'],['access','Спецместа','wheel'],['ev','Зарядки','bolt']];
+  var picking = !!state.pick;     /* выбор своего места: на карте только карта и плашка «Готово / Отмена», без панели «свободно / занято» */
   return '<div class="stage"><div id="mapslot"></div>' + pickBar() +
-    '<div class="topbar"><div class="chips" role="group" aria-label="Слои карты">' + (state.edit ? '<span class="chip" style="background:var(--lime);color:#0E100D;border:0">Режим разметки</span>' : layers.map(function(l){ return '<button type="button" class="chip"'+A('layer',l[0])+' aria-pressed="'+(state.layer===l[0])+'">'+ic(l[2])+l[1]+'</button>'; }).join('')) + '</div></div>' +
+    (picking ? '' : '<div class="topbar"><div class="chips" role="group" aria-label="Слои карты">' + (state.edit ? '<span class="chip" style="background:var(--lime);color:#0E100D;border:0">Режим разметки</span>' : layers.map(function(l){ return '<button type="button" class="chip"'+A('layer',l[0])+' aria-pressed="'+(state.layer===l[0])+'">'+ic(l[2])+l[1]+'</button>'; }).join('')) + '</div></div>') +
     (MAP.attach ? '<button type="button" class="locbtn"'+A('locate')+' aria-label="Где я">'+ic('loc',22)+'</button><button type="button" class="locbtn two"'+A('fitall')+' aria-label="Весь район">'+ic('all',22)+'</button>' : '') +
-    '<aside class="sheet'+(state.sheetMin ? ' min' : '')+'" aria-label="Панель парковок">' + (state.edit ? '' : '<button type="button" class="grab"'+A('peek')+' aria-label="'+(state.sheetMin ? 'Развернуть панель' : 'Свернуть панель')+'" aria-expanded="'+(!state.sheetMin)+'"><i></i></button>') + '<div id="dockwrap">'+legacyNotice+dock()+'</div>' +
+    (picking ? '' : '<aside class="sheet'+(state.sheetMin ? ' min' : '')+'" aria-label="Панель парковок">' + (state.edit ? '' : '<button type="button" class="grab"'+A('peek')+' aria-label="'+(state.sheetMin ? 'Развернуть панель' : 'Свернуть панель')+'" aria-expanded="'+(!state.sheetMin)+'"><i></i></button>') + '<div id="dockwrap">'+legacyNotice+dock()+'</div>' +
     (state.edit ? '' : '<button type="button" class="moreb"'+A('more')+' aria-expanded="'+state.sheetMore+'">'+(state.sheetMore?'Скрыть':'Прогноз и список зон')+'<svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>' +
-    (state.sheetMore ? '<div id="morewrap">'+moreHtml()+'</div>' : '')) + '</aside></div>';
+    (state.sheetMore ? '<div id="morewrap">'+moreHtml()+'</div>' : '')) + '</aside>') + '</div>';
 }
 
 function refreshMap(){
@@ -126,7 +127,7 @@ act('pickdone', function(){
   var z = zone(state.sel), b = z && z.bays.filter(function(x){ return x.id === state.spot; })[0];
   if(!b){ toast('Нажмите на своё место'); return; }
   var back = state.pick === 'owner' ? 'account' : 'offer';
-  if(state.pick === 'owner') OWN.setPlace(z.street, b.num); else selectOfferBay(z, b.id);
+  if(state.pick === 'owner') OWN.setPlace(z.street, b.num, b.id); else selectOfferBay(z, b.id);
   state.pick = null; state.tab = back; render(true); toast('Место №'+b.num+' выбрано');
 });
 act('zone', function(v){ state.sel = v; state.spot = null; render(); });

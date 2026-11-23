@@ -40,6 +40,14 @@ DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
 WINDOW_DAYS = 56
 MIN_SAMPLES = 5
 
+
+def profile_of(user):
+    """Профиль пользователя. Пользователи, созданные не через регистрацию (createsuperuser, админка),
+    профиля не имеют: без этого user.profile падает с RelatedObjectDoesNotExist и вход даёт ошибку 500."""
+    profile, _ = UserProfile.objects.get_or_create(user=user)
+    return profile
+
+
 def owner_payload(profile):
     submitted_at = profile.owner_submitted_at
 
@@ -296,7 +304,7 @@ def login(request):
 
     auth_login(request, user)
 
-    profile = user.profile
+    profile = profile_of(user)
 
     return JsonResponse({
         "id": user.id,
@@ -325,7 +333,7 @@ def me(request):
         )
 
     user = request.user
-    profile = user.profile
+    profile = profile_of(user)
 
     return JsonResponse({
         "id": user.id,
@@ -345,7 +353,7 @@ def owner_detail(request):
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Войдите в аккаунт"}, status=401)
 
-    profile = request.user.profile
+    profile = profile_of(request.user)
 
     if request.method == "GET":
         return JsonResponse(owner_payload(profile))
@@ -436,7 +444,7 @@ def owner_document_upload(request):
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Войдите в аккаунт"}, status=401)
 
-    profile = request.user.profile
+    profile = profile_of(request.user)
 
     if not profile.is_owner:
         return JsonResponse({"error": "Сначала включите режим владельца"}, status=400)
@@ -510,7 +518,7 @@ def owner_document_delete(request, document_id):
     file_name = document.file.name
     document.delete()
 
-    profile = request.user.profile
+    profile = profile_of(request.user)
 
     if profile.owner_status in ("pending", "verified", "rejected"):
         profile.owner_status = "draft"
@@ -535,7 +543,7 @@ def owner_submit(request):
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Войдите в аккаунт"}, status=401)
 
-    profile = request.user.profile
+    profile = profile_of(request.user)
 
     if not profile.is_owner:
         return JsonResponse({"error": "Сначала включите режим владельца"}, status=400)
@@ -654,7 +662,7 @@ def contract_copy(request):
             f"Владелец: {owner or 'не указан'}\n"
             f"Пользователь: {name}\n"
             f"Срок: {when_text or 'не указан'}\n"
-            f"Цена: {'бесплатно' if not total else str(total) + ' руб.'}\n\n"
+            f"Цена: {'бесплатно' if not total else str(total) + ' Br'}\n\n"
             "Подпись пользователя во вложении (podpis.png)."
         )
         mail = EmailMessage(subject=f"Договор аренды места: {title}", body=body,

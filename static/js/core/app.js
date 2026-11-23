@@ -14,13 +14,23 @@ function act(name, fn){ ACT[name] = fn; }
 function onChange(id, fn){ CHG[id] = fn; }
 function onInput(id, fn){ INP[id] = fn; }
 
+/* «Сдать» доступно только вошедшим в аккаунт: гостю вкладки нет, а прямой адрес /offer ведёт на вход.
+   Пока не узнали, есть ли сессия (ROUTER.ready), гостя не трогаем: вкладка покажет «Проверяем вход». */
+function visibleTabs(){ return TABS.filter(function(t){ return t[0] !== 'offer' || !!state.user; }); }
+function guardTab(){
+  if(state.tab === 'offer' && !state.user && ROUTER.ready){
+    state.tab = 'account'; state.authMode = 'login'; state.gate = 'Чтобы сдать место, войдите в аккаунт';
+  }
+}
+
 function render(top, route){
+  guardTab();
   var sc = main.scrollTop;
   main.className = state.tab === 'map' ? 'mapmain' : '';
   main.innerHTML = state.tab === 'map' ? VIEWS.map() : '<div class="narrow' + (state.tab === 'offer' ? ' cols' : '') + (state.tab === 'account' ? ' acc' : '') + '">' + VIEWS[state.tab]() + '</div>';
   main.scrollTop = top ? 0 : sc;
   if(state.tab === 'map') mapAttachOrPlaceholder();
-  $('#nav').innerHTML = TABS.map(function(t){ return '<button type="button" role="tab"'+A('tab',t[0])+' aria-selected="'+(state.tab===t[0])+'" aria-label="'+t[1]+'">'+ic(t[2])+'<span>'+t[1]+'</span></button>'; }).join('');
+  $('#nav').innerHTML = visibleTabs().map(function(t){ return '<button type="button" role="tab"'+A('tab',t[0])+' aria-selected="'+(state.tab===t[0])+'" aria-label="'+t[1]+'">'+ic(t[2])+'<span>'+t[1]+'</span></button>'; }).join('');
   syncUrl(route);
 }
 
@@ -77,7 +87,10 @@ window.addEventListener('popstate', function(){
   readPath(); ROUTER.tab = state.tab;
   closeModal(); render(true, true);
 });
-document.addEventListener('mesto:session', function(){ ROUTER.ready = true; syncUrl(); });
+document.addEventListener('mesto:session', function(){
+  ROUTER.ready = true;
+  if(state.tab === 'offer' && !state.user) render(true); else syncUrl();
+});
 function themeSeg(){ $('#themeseg').innerHTML = [['light','Светлый'],['dark','Тёмный']].map(function(t){ return '<button type="button"'+A('theme',t[0])+' aria-pressed="'+(state.theme===t[0])+'">'+t[1]+'</button>'; }).join(''); }
 
 /* ---------- модальное окно и подсказка ---------- */

@@ -460,6 +460,7 @@ var OWN = (function(){
     else if(t.getAttribute && t.getAttribute('data-own') === 'parking'){
       o = get();
       o.parking = t.value;
+      o.spotId = null;
 
       touch(o);
       redraw();
@@ -472,6 +473,7 @@ var OWN = (function(){
 
     if(k === 'place' || k === 'addr'){
       get()[k] = t.value;
+      if(k === 'place') get().spotId = null;      /* номер вписали руками: выбор на карте больше не действует */
     }
 
     if(k === 'place'){
@@ -486,12 +488,13 @@ var OWN = (function(){
   });
 
   /* Из режима «выбрать на карте»: улица и номер места */
-  function setPlace(parking, place){
+  function setPlace(parking, place, spotId){
     var o = get();
 
     o.on = true;
     o.parking = parking;
     o.place = String(place);
+    o.spotId = spotId || null;
 
     touch(o);
   }

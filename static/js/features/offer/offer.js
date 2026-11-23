@@ -2,7 +2,7 @@
    Блок «Я владелец места» подключается из features/owner/owner.js (через ownCall). */
 
 /* формат аренды выбирается один: бесплатно, почасово, посуточно или помесячно */
-var LIMITS = {hour:[1, 25]};      /* лимит цены, белорусских руб. (BYN): час от 1 до 25. Диапазон задаёт платформа */
+var LIMITS = {hour:[1, 25]};      /* лимит цены, белорусских рублей (BYN, на экране «Br»): час от 1 до 25. Диапазон задаёт платформа */
 var PUB_DOCS = ['terms', 'offer', 'privacy'];
 var offer = (function(){ var z = zone(defSel()) || {street:'',id:''}; return {street:z.street, zone:z.id, spotId:null, spot:1, from:null, to:null, cm:{y:today0.getFullYear(), m:today0.getMonth()}, allDay:true, t1:'09:00', t2:'18:00', fmt:'hour', hp:'3', dp:'15', mp:'180', ev:false, own:false}; })();
 function selectOfferBay(z,id){
@@ -10,9 +10,25 @@ function selectOfferBay(z,id){
   var b=z.bays.find(function(b){return b.id===id;})||z.bays[0];
   offer.zone=z.id;offer.street=z.street;offer.spotId=b.id;offer.spot=b.num;
 }
+/* Своё место владельца: улица и номер из аккаунта (features/owner/owner.js) → место на карте.
+   Сдавать можно только его, поэтому выбора улицы, зоны и номера на вкладке «Сдать» нет. */
+function ownBay(){
+  var o = state.user && state.user.owner;
+  if(!o || !o.on || o.parking === 'other') return null;
+  var st = street(o.parking), num = String(o.place).trim(), hit = null;
+  if(!st || !/^\d+$/.test(num)) return null;
+  st.zones.forEach(function(zid){
+    var z = zone(zid); if(!z) return;
+    z.bays.forEach(function(b){
+      if(Number(b.num) !== Number(num)) return;
+      if(!hit || b.id === o.spotId) hit = {z:z, b:b};     /* если номер встречается в нескольких зонах улицы, берём выбранное на карте */
+    });
+  });
+  return hit;
+}
 function syncOfferBay(){
-  var found=false;ZS.forEach(function(z){if(z.bays.some(function(b){return b.id===offer.spotId;})){selectOfferBay(z,offer.spotId);found=true;}});
-  if(!found)selectOfferBay(zone(offer.zone)||ZS[0],null);
+  var m = ownBay();
+  if(m) selectOfferBay(m.z, m.b.id); else offer.spotId = null;
 }
 function rangeText(){
   var o = offer;
@@ -39,18 +55,18 @@ function priceErr(){
   if(o.fmt === 'free' || !lim) return '';
   var v = parseP(o[{hour:'hp', day:'dp', month:'mp'}[o.fmt]]);
   if(isNaN(v)) return 'Введите цену';
-  if(v < lim[0] || v > lim[1]) return 'Цена за час от '+lim[0]+' до '+lim[1]+' руб.';
+  if(v < lim[0] || v > lim[1]) return 'Цена за час от '+lim[0]+' до '+lim[1]+' Br';
   return '';
 }
 function priceField(key, label, id, hint){
   var err = (offer.fmt === 'hour' && key === 'hp') ? priceErr() : '';
-  return '<div class="field" style="margin-bottom:12px"><label class="lbl" for="'+id+'" style="font-weight:500;font-size:14px">'+label+'</label><div class="inp'+(err ? ' bad' : '')+'"><input id="'+id+'" type="text" inputmode="decimal" autocomplete="off" value="'+esc(offer[key])+'" placeholder="0,00"'+(err ? ' aria-invalid="true"' : '')+'><span>руб.</span></div>' +
+  return '<div class="field" style="margin-bottom:12px"><label class="lbl" for="'+id+'" style="font-weight:500;font-size:14px">'+label+'</label><div class="inp'+(err ? ' bad' : '')+'"><input id="'+id+'" type="text" inputmode="decimal" autocomplete="off" value="'+esc(offer[key])+'" placeholder="0,00"'+(err ? ' aria-invalid="true"' : '')+'><span>Br</span></div>' +
     (hint ? '<div class="limit'+(err ? ' bad' : '')+'" id="'+id+'-h" data-hint="'+esc(hint)+'">'+esc(err || hint)+'</div>' : '') + '</div>';
 }
 function previewListing(){
   if(SPOT_DATA.status!=='ready')return null;syncOfferBay();
   var o = offer, z = zone(o.zone), l = {id:'prev', title:o.ev ? 'Место с зарядкой' : 'Место во дворе', zone:o.zone, spotId:o.spotId, bay:z ? z.bays.findIndex(function(b){return b.id===o.spotId;}) : -1, num:o.spot, street:o.street, owner:state.user ? state.user.name : 'Вы', rating:'', whenText:rangeText() || 'выберите даты', avail:[], walk:3, cov:false, ev:o.ev, mine:true}, v;
-  if(!z) return null;
+  if(!z || !o.spotId) return null;
   if(o.fmt === 'free') l.free = true;
   else { v = parseP(o[{hour:'hp', day:'dp', month:'mp'}[o.fmt]]); if(isNaN(v)) return null; l[o.fmt] = v; }
   return l;
@@ -58,17 +74,15 @@ function previewListing(){
 function previewHtml(){ var l = previewListing(); return l ? card(l, true) : '<p class="muted sm" style="margin:0 4px 12px">Введите цену, здесь появится карточка.</p>'; }
 function whereHtml(){
   var o = offer, st = street(o.street), z = zone(o.zone);
-  var h = '<div class="two"><div><label class="sm muted" for="of-st">Улица</label><select id="of-st">' + STREETS.map(function(s){ return '<option value="'+s.id+'"'+(s.id === o.street ? ' selected' : '')+'>'+esc(s.name)+'</option>'; }).join('') + '</select></div>' +
-    '<div><label class="sm muted" for="of-zn">Зона</label><select id="of-zn">' + st.zones.map(function(id){ var q = zone(id); return '<option value="'+id+'"'+(id === o.zone ? ' selected' : '')+'>'+esc(q.name)+' · '+q.spots+' '+plural(q.spots, 'место', 'места', 'мест')+'</option>'; }).join('') + '</select></div></div>' +
-    '<button type="button" class="cta ghost pickbtn"'+A('pickmap','offer')+'>'+ic('pin', 18)+' Выбрать на карте</button>' +
-    '<div class="sm muted" style="margin:12px 0 6px">Номер места: нажмите на своё</div>' + SPOTS.strip(z, {act:'opick', sel:o.spotId, id:'ostrip', rent:false}) +
-    '<div class="spotrow"><div class="sn">№'+o.spot+'</div><div class="sb"><b>Ваше место</b><span>'+esc(z.label)+'</span></div></div>';
-  return h;
+  return '<div class="spotrow"><div class="sn">№'+o.spot+'</div><div class="sb"><b>Ваше место</b><span>'+esc(st ? st.name : '')+' · '+esc(z.name)+'</span></div></div>' +
+    '<p class="hint" style="margin:8px 0 0">Место берётся из вашего аккаунта. <button type="button" class="linkbtn" data-oa="go">Изменить в аккаунте</button></p>';
 }
 function offerView(){
+  if(!state.user)return '<section class="card" role="status">Проверяем вход…</section>';
   if(SPOT_DATA.status!=='ready')return '<section class="card">Дождитесь загрузки мест на вкладке «Карта».</section>';syncOfferBay();
+  if(!offer.spotId)return '<h1 class="h1">Сдать своё место</h1><section class="card"><div class="lbl">Сначала укажите своё место</div><p class="muted sm" style="margin:6px 0 12px">Сдавать можно только своё место. В аккаунте отметьте, что вы владелец, выберите улицу и номер места, как в документах.</p><button type="button" class="cta" data-oa="go">Указать место в аккаунте</button></section>';
   var o = offer, fmt = function(k, name){ return '<button type="button" class="chip"'+A('fmt',k)+' aria-pressed="'+(o.fmt === k)+'">'+name+'</button>'; };
-  var pf = o.fmt === 'hour' ? priceField('hp', 'Цена за час', 'of-hp', 'От '+LIMITS.hour[0]+' до '+LIMITS.hour[1]+' руб. в час. Диапазон задаёт платформа, чтобы цены оставались честными.')
+  var pf = o.fmt === 'hour' ? priceField('hp', 'Цена за час', 'of-hp', 'От '+LIMITS.hour[0]+' до '+LIMITS.hour[1]+' Br в час. Диапазон задаёт платформа, чтобы цены оставались честными.')
     : o.fmt === 'day' ? priceField('dp', 'Цена за сутки', 'of-dp') : o.fmt === 'month' ? priceField('mp', 'Цена за месяц', 'of-mp') : '<p class="muted sm">Место отдаёте бесплатно, например соседям.</p>';
   return '<h1 class="h1">Сдать своё место</h1>' +
     '<section class="card">' +
@@ -109,6 +123,7 @@ act('publish', function(){
   var pv = previewListing();
   if(!state.user){ AUTH.needAccount('Чтобы сдать место, войдите в аккаунт'); return; }
   if(!state.user.pid){ AUTH.needPassport('Чтобы сдавать место, добавьте паспортные данные: они нужны для договора'); return; }
+  if(!ownBay()){ toast('Укажите своё место в аккаунте'); ownCall('go'); return; }
   if(!ownCall('canPublish', true)){ toast('Сначала подтвердите, что вы владелец места'); ownCall('go'); return; }
   if(!offer.from){ toast('Выберите даты, когда место свободно'); return; }
   var pe = priceErr(); if(pe){ toast(pe); return; }

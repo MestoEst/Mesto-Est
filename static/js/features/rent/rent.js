@@ -2,15 +2,15 @@
 
 function mainPrice(l){
   if(l.free && !l.hour && !l.day && !l.month) return ['Бесплатно',''];
-  if(l.hour) return [fmtP(l.hour), 'руб. в час'];
-  if(l.day) return [fmtP(l.day), 'руб. в сутки'];
-  return [fmtP(l.month), 'руб. в месяц'];
+  if(l.hour) return [fmtP(l.hour), 'Br в час'];
+  if(l.day) return [fmtP(l.day), 'Br в сутки'];
+  return [fmtP(l.month), 'Br в месяц'];
 }
 function altPrice(l){
   var a = [];
   if(l.free && (l.hour||l.day||l.month)) a.push('можно бесплатно');
-  if(l.hour && l.day) a.push(fmtP(l.day)+' руб./сутки');
-  if(l.month && (l.hour||l.day)) a.push(fmtP(l.month)+' руб./мес');
+  if(l.hour && l.day) a.push(fmtP(l.day)+' Br/сутки');
+  if(l.month && (l.hour||l.day)) a.push(fmtP(l.month)+' Br/мес');
   return a.join(' · ');
 }
 function lname(l){ return (l.num ? '№'+l.num+' · ' : '') + l.title; }

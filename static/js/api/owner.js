@@ -53,6 +53,7 @@
                     current.status !== updated.status ||
                     current.reason !== updated.reason
                 ) {
+                    updated.spotId = current.spotId;
                     state.user.owner = updated;
                     render();
 

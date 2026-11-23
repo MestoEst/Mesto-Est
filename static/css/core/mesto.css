@@ -145,7 +145,7 @@ input[type=text],input[type=password],input[type=tel],input[type=date],input[typ
 .day:disabled{color:var(--ink2);opacity:.4;cursor:default}
 .range{margin-top:10px;font-weight:600;font-size:16px;letter-spacing:-.02em}
 
-.nav{position:absolute;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));background:var(--surface);border:1px solid var(--line);border-radius:99px;padding:6px;display:grid;grid-template-columns:repeat(4,1fr);gap:2px;z-index:10}
+.nav{position:absolute;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));background:var(--surface);border:1px solid var(--line);border-radius:99px;padding:6px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;z-index:10}
 .nav button{border:0;background:transparent;border-radius:99px;min-height:50px;display:flex;align-items:center;justify-content:center;gap:7px;font-size:14px;font-weight:500;color:var(--ink2)}
 .nav button span{display:none}
 .nav button[aria-selected="true"]{background:var(--btn-bg);color:var(--btn-fg)}
