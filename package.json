@@ -3,9 +3,14 @@
   "scripts": {
     "test": "node tests/spot_ids.test.cjs",
     "test:browser": "node tests/browser_spots.cjs",
-    "test:appearance": "node tests/browser_main_appearance.cjs"
+    "test:appearance": "node tests/browser_main_appearance.cjs",
+    "typecheck": "tsc --noEmit",
+    "build:ts": "tsc",
+    "watch:ts": "tsc --watch",
+    "test:api-client": "npm run build:ts && node --test tests/api_client.test.cjs"
   },
   "devDependencies": {
-    "playwright": "1.62.1"
+    "playwright": "1.62.1",
+    "typescript": "5.9.3"
   }
 }
