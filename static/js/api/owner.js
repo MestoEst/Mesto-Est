@@ -1,10 +1,10 @@
-/* Место есть: сервер, раздел «владелец места» (флаг owner): статус, документы, отправка на проверку.
-   Интерфейс блока лежит в features/owner/owner.js. Адреса и поля: docs/API.md, раздел «Владелец места». */
+"use strict";
+/* Место есть: сервер, раздел «владелец места» (флаг owner).
+   Формы находятся в features/owner/owner.ts, адреса API остаются прежними. */
 (function () {
     var on = API.on, ev = API.ev, soft = API.soft, say = API.say;
-
-    function mapOwner(o) {
-        o = o || {};
+    function mapOwner(data) {
+        var o = data || {};
         return {
             on: !!o.is_owner,
             parking: o.parking || 'other',
@@ -14,149 +14,135 @@
             sentAt: o.submitted_at || '',
             reason: o.reject_reason || '',
             docs: (o.documents || []).map(function (d) {
-                return {id: 's' + d.id, sid: d.id, kind: d.kind, name: d.name, size: d.size};
+                return { id: 's' + d.id, sid: d.id, kind: d.kind, name: d.name, size: d.size };
             })
         };
     }
-
-    API.map.owner = mapOwner;                 /* auth/auth.js использует это при разборе ответа /api/me/ */
-
+    API.map.owner = mapOwner;
     function ownerBody(o) {
-        return {is_owner: !!o.on, parking: o.parking, addr: o.addr, place: o.place};
+        return { is_owner: !!o.on, parking: o.parking, addr: o.addr, place: o.place };
     }
-
     var ownerStatusTimer = null;
-
+    function stopOwnerStatusCheck() {
+        if (ownerStatusTimer !== null)
+            clearInterval(ownerStatusTimer);
+        ownerStatusTimer = null;
+    }
     function startOwnerStatusCheck() {
-        if (ownerStatusTimer) clearInterval(ownerStatusTimer);
-
+        stopOwnerStatusCheck();
         ownerStatusTimer = setInterval(function () {
-            if (!on('owner') || !state.user || !state.user.owner) {
-                clearInterval(ownerStatusTimer);
-                ownerStatusTimer = null;
+            const user = state.user, current = user?.owner;
+            if (!on('owner') || !user || !current || current.status !== 'pending') {
+                stopOwnerStatusCheck();
                 return;
             }
-
-            if (state.user.owner.status !== 'pending') {
-                clearInterval(ownerStatusTimer);
-                ownerStatusTimer = null;
-                return;
-            }
-
             API.get('/api/me/owner/').then(function (data) {
-                if (!state.user) return;
-
+                // Ответ относится к тому профилю, для которого запрос был отправлен.
+                if (!data || state.user !== user || user.owner !== current)
+                    return;
                 var updated = mapOwner(data);
-                var current = state.user.owner;
-
-                if (
-                    current.status !== updated.status ||
-                    current.reason !== updated.reason
-                ) {
+                if (current.status !== updated.status || current.reason !== updated.reason) {
                     updated.spotId = current.spotId;
-                    state.user.owner = updated;
+                    user.owner = updated;
                     render();
-
-                    if (updated.status !== 'pending') {
-                        clearInterval(ownerStatusTimer);
-                        ownerStatusTimer = null;
-                    }
+                    if (updated.status !== 'pending')
+                        stopOwnerStatusCheck();
                 }
             }).catch(soft);
-
         }, 10000);
     }
-
     function uploadDoc(d) {
+        if (!d.file)
+            return Promise.reject(new Error('Выберите файл документа'));
         var fd = new FormData();
         fd.append('kind', d.kind);
         fd.append('file', d.file, d.name);
         return API.upload('/api/me/owner/documents/', fd).then(function (r) {
+            if (!r)
+                throw new Error('Сервер не подтвердил загрузку документа');
             d.sid = r.id;
             return r;
         });
     }
-
-    function syncOwnerAll(o, submit) {                                     /* при регистрации: поля, файлы, отправка на проверку */
-        return API.put('/api/me/owner/', ownerBody(o)).then(function () {
-            return (o.docs || []).reduce(function (p, d) {
-                return p.then(function () {
-                    return d.file ? uploadDoc(d) : null;
-                });
-            }, Promise.resolve());
-        }).then(function () {
-            return submit ? API.post('/api/me/owner/submit/') : API.get('/api/me/owner/');
-        });
+    async function syncOwnerAll(o, submit) {
+        await API.put('/api/me/owner/', ownerBody(o));
+        // Сначала поля, затем каждый файл по очереди, после них — отправка на проверку.
+        for (var d of o.docs) {
+            if (d.file)
+                await uploadDoc(d);
+        }
+        return submit
+            ? API.post('/api/me/owner/submit/')
+            : API.get('/api/me/owner/');
     }
-
     ev('owner-toggle', function (d) {
-        if (!on('owner') || !state.user) return;
+        if (!on('owner') || !state.user)
+            return;
         API.put('/api/me/owner/', ownerBody(d.owner)).catch(say);
     });
     ev('owner-doc', function (d) {
-        if (!on('owner') || !state.user) return;
+        if (!on('owner') || !state.user)
+            return;
         API.put('/api/me/owner/', ownerBody(d.owner)).then(function () {
             return uploadDoc(d.doc);
         }).catch(function (e) {
-            var o = d.owner;
-            o.docs = o.docs.filter(function (x) {
-                return x !== d.doc;
-            });
+            d.owner.docs = d.owner.docs.filter(function (x) { return x !== d.doc; });
             say(e);
-            if (document.getElementById('own')) render();
+            if (document.getElementById('own'))
+                render();
         });
     });
     ev('owner-doc-remove', function (d) {
-        if (on('owner') && state.user && d.doc && d.doc.sid) API.del('/api/me/owner/documents/' + d.doc.sid + '/').catch(soft);
+        if (on('owner') && state.user && d.doc?.sid) {
+            API.del('/api/me/owner/documents/' + d.doc.sid + '/').catch(soft);
+        }
     });
     ev('owner-submit', function (d) {
-        if (!on('owner') || !state.user) return;
-
+        const user = state.user;
+        if (!on('owner') || !user)
+            return;
         API.put('/api/me/owner/', ownerBody(d.owner))
-            .then(function () {
-                return API.post('/api/me/owner/submit/');
-            })
+            .then(function () { return API.post('/api/me/owner/submit/'); })
             .then(function (j) {
-                if (j && state.user) {
-                    state.user.owner.status = j.status || 'pending';
-                    state.user.owner.sentAt =
-                        j.submitted_at || state.user.owner.sentAt;
-
-                    render();
-                    startOwnerStatusCheck();
-                }
-            })
+            if (state.user !== user || user.owner !== d.owner)
+                return;
+            if (!j)
+                throw new Error('Сервер не подтвердил отправку документов');
+            d.owner.status = j.status || 'pending';
+            d.owner.sentAt = j.submitted_at || d.owner.sentAt;
+            render();
+            startOwnerStatusCheck();
+        })
             .catch(function (e) {
-                if (state.user) state.user.owner.status = 'draft';
+            if (state.user === user && user.owner === d.owner) {
+                d.owner.status = 'draft';
                 render();
                 say(e);
-            });
-    });
-
-    /* отправка данных владельца при регистрации */
-    ev('registered', function (d) {
-        var o = d.owner;
-        var u = state.user;
-
-        if (!on('owner') || !o || !u) return;
-
-        function show(oj) {
-            if (state.user === u) {
-                u.owner = mapOwner(oj);
-                render();
-
-                if (u.owner.status === 'pending') {
-                    startOwnerStatusCheck();
-                }
             }
+        });
+    });
+    ev('registered', function (d) {
+        var o = d.owner, user = state.user;
+        if (!on('owner') || !o || !user)
+            return;
+        var currentUser = user;
+        function show(data) {
+            if (state.user !== currentUser)
+                return;
+            if (!data)
+                throw new Error('Сервер не вернул данные владельца');
+            currentUser.owner = mapOwner(data);
+            render();
+            if (currentUser.owner.status === 'pending')
+                startOwnerStatusCheck();
         }
-
-        syncOwnerAll(o, o.status === 'pending').then(show, function (e) {
-            toast('Аккаунт создан, но документы не отправились: ' +
-                e.message + '. Добавьте их в аккаунте');
-
+        syncOwnerAll(o, o.status === 'pending').then(show).catch(function (e) {
+            if (state.user !== currentUser)
+                return;
+            var message = e instanceof Error ? e.message : 'Ошибка загрузки';
+            toast('Аккаунт создан, но документы не отправились: ' + message + '. Добавьте их в аккаунте');
             API.get('/api/me/owner/').then(show).catch(soft);
         });
     });
-
+    ev('logout', stopOwnerStatusCheck);
 })();

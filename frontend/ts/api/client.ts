@@ -106,7 +106,7 @@ var API = (function () {
   return {
     on, req, ev, say, soft, repaint, n2,
     // Остальные JS-файлы пока самостоятельно добавляют сюда преобразователи ответов.
-    map: {} as Record<string, unknown>,
+    map: {} as MestoResponseMappers,
     get<T = unknown>(path: string): Promise<T | null> {
       return req<T>('GET', path);
     },

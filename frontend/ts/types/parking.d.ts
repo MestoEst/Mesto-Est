@@ -65,6 +65,7 @@ interface MestoZoneMarkResponse {
 
 /** Поля объектов интерфейса, используемые модулем api/zones. */
 interface MestoBay {
+  num: number;
   id: MestoSpotId;
   isOccupied: MestoOccupied;
 }
