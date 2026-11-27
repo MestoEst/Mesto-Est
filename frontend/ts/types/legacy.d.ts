@@ -6,14 +6,11 @@ interface MestoConfig {
 }
 interface Window { MESTO_CONFIG?: MestoConfig; }
 
-declare function refreshMap(): void;
-declare function mapAttachOrPlaceholder(): void;
 declare var SPOTS: {
   setBay(zone: MestoZone, index: number, occupied: MestoOccupied, by: string): void;
   counts(zone: MestoZone): {free: number; busy: number};
+  id(zone: MestoZone, index: number): string;
+  confirmedFree(zone: MestoZone, index: number): boolean | null;
+  strip(zone: MestoZone): string;
+  spotRow(zone: MestoZone): string;
 };
-declare var BONUS: { revoke(mark: MestoMark): void; card(): string };
-declare var DOCS: Record<string, [string, string[]] | undefined>;
-declare function consentHtml(context: string, ids: string[]): string;
-declare function consentCheck(context: string, ids: string[]): string;
-declare function consentReset(context: string): void;

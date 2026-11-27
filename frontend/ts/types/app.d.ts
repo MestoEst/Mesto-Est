@@ -3,6 +3,8 @@ type MestoTab = 'map' | 'rent' | 'offer' | 'account' | 'docs';
 type MestoTheme = 'light' | 'dark';
 interface MestoForecast { day: MestoDayKind; hour: number; }
 interface MestoAppState {
+  pick?: 'offer' | 'owner' | null;
+  cons?: Record<string, Record<string, boolean>>;
   tab: MestoTab;
   fc: MestoForecast;
   mapFc: boolean;
