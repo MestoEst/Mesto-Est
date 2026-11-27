@@ -8,11 +8,11 @@ const spots = {
   zones: [{ id: 'zone-test', name: 'Зона 1', display_number: 1, display_order: 1, street_id: 'street-test', street_name: 'Тестовая улица', appearance: {} }],
   features: [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[27.66, 53.95], [27.66005, 53.95], [27.66005, 53.95003], [27.66, 53.95003], [27.66, 53.95]]] }, properties: { id: 'spot-test', code: 'spot-test', zone: 'zone-test', block: '', display_number: 1, display_order: 1, row_id: 'row-test', appearance: {}, is_occupied: false, updated_at: null, usual_free_percent: null } }]
 };
-async function open(browser, t, { loggedIn = false, pathname = '/register', rejectUpload = false, router = true } = {}) {
+async function open(browser, t, { loggedIn = false, pathname = '/register', rejectUpload = false, router = true, flags = {}, userFields = {}, ownerFields = {}, apiHandler } = {}) {
   const context = await browser.newContext();
   t.after(() => context.close());
   const page = await context.newPage(), errors = [], requests = [];
-  let owner = ownerPayload(), docId = 0;
+  let owner = { ...ownerPayload(), ...ownerFields }, docId = 0;
   page.on('pageerror', err => errors.push(err.message));
   let html = fs.readFileSync(path.join(root, 'frontend/templates/mesto_prototype.html'), 'utf8')
     .replace('{% load static %}', '').replace(/<link\b[^>]*>/g, '')
@@ -30,9 +30,13 @@ async function open(browser, t, { loggedIn = false, pathname = '/register', reje
     if (!p.startsWith('/api/')) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
     requests.push({ url: p, method: req.method(), body: req.postData() });
     const json = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) });
+    if (apiHandler) {
+      const custom = await apiHandler(p, req);
+      if (custom !== undefined) return json(custom.body, custom.status ?? 200);
+    }
     if (p === '/api/spots/') return json(spots);
-    if (p === '/api/me/') return loggedIn ? json(profile(owner)) : json({ error: 'Войдите' }, 401);
-    if (p === '/api/auth/register/' || p === '/api/auth/login/') { loggedIn = true; return json(profile(owner)); }
+    if (p === '/api/me/') return loggedIn ? json({ ...profile(owner), ...userFields }) : json({ error: 'Войдите' }, 401);
+    if (p === '/api/auth/register/' || p === '/api/auth/login/') { loggedIn = true; return json({ ...profile(owner), ...userFields }); }
     if (p === '/api/auth/logout/') { loggedIn = false; return json({ ok: true }); }
     if (p === '/api/me/owner/') {
       if (req.method() === 'PUT') Object.assign(owner, req.postDataJSON());
@@ -53,6 +57,7 @@ async function open(browser, t, { loggedIn = false, pathname = '/register', reje
     return json({ error: 'Неожиданный тестовый адрес: ' + p }, 404);
   });
   if(router !== true) html = html.replace('router: true', 'router: ' + JSON.stringify(router));
+  if(Object.keys(flags).length) html = html.replace('</script>', 'Object.assign(window.MESTO_CONFIG.api, ' + JSON.stringify(flags) + ');</script>');
   await page.goto('http://mesto.test' + pathname);
   await page.waitForFunction(() => ROUTER.ready && SPOT_DATA.status === 'ready');
   return { page, errors, requests };

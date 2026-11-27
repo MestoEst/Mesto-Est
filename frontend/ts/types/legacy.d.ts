@@ -17,4 +17,3 @@ declare var DOCS: Record<string, [string, string[]] | undefined>;
 declare function consentHtml(context: string, ids: string[]): string;
 declare function consentCheck(context: string, ids: string[]): string;
 declare function consentReset(context: string): void;
-declare function lname(item: MestoListing | undefined): string;

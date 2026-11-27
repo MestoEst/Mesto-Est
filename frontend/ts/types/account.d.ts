@@ -98,39 +98,6 @@ interface MestoSignupEvent { user: MestoUser; password: string; }
 interface MestoLoginEvent { email: string; password: string; }
 interface MestoPassportEvent { pid: string; passport: string; }
 
-/** Пока описаны только поля бронирований и объявлений, которые читает аккаунт. */
-interface MestoBooking {
-  id: string;
-  listing: string;
-  status: 'request' | 'confirmed' | 'declined';
-  when: string;
-  qtyText: string;
-  total: number;
-}
-
-interface MestoListing {
-  spotId?: MestoSpotId;
-  bay?: number;
-  num?: number;
-  street?: string;
-  owner?: string;
-  rating?: string;
-  rev?: number;
-  hour?: number;
-  day?: number;
-  month?: number;
-  free?: boolean;
-  avail?: string[];
-  walk?: number;
-  cov?: boolean;
-  ev?: boolean;
-  id: string;
-  zone: MestoZoneId;
-  title: string;
-  whenText: string;
-  mine?: boolean;
-}
-
 interface MestoStreet {
   spots: number;
   bc: MestoPoint[];
