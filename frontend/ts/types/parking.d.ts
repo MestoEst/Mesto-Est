@@ -63,14 +63,40 @@ interface MestoZoneMarkResponse {
   at: string;
 }
 
-/** Поля объектов интерфейса, используемые модулем api/zones. */
+/** Данные карты после проверки и преобразования ответа API. */
+type MestoPoint = [number, number];
+type MestoProfile = 'home' | 'park' | 'edge';
 interface MestoBay {
+  zone: MestoZoneId;
+  displayOrder: number;
+  rowId: string;
+  appearance: Record<string, unknown>;
+  geometry: MestoPolygon;
+  poly: MestoPoint[];
+  c: MestoPoint;
+  usualFreePercent: number | null;
   num: number;
   id: MestoSpotId;
   isOccupied: MestoOccupied;
 }
 
 interface MestoZone {
+  name: string;
+  title: string;
+  num: number;
+  displayOrder: number;
+  street: string;
+  streetName: string;
+  label: string;
+  type: 'perimeter';
+  bc: MestoPoint[];
+  line: MestoPoint[];
+  c: MestoPoint;
+  spots: number;
+  rl: Array<{seg: [MestoPoint, MestoPoint]; wd: number}>;
+  rank: number[];
+  profile: MestoProfile;
+  j: number;
   id: MestoZoneId;
   bays: MestoBay[];
   usual?: MestoUsualFree | null;
@@ -122,4 +148,19 @@ interface MestoZonesApi {
   spotPending: boolean;
   loadSpots(): Promise<void>;
   refreshStatuses(): Promise<void>;
+}
+
+interface MestoAmenity {
+  id: string;
+  ll: MestoPoint;
+  status: 'free' | 'busy';
+  name: string;
+  fi: number;
+}
+
+interface MestoDistrict {
+  zones: MestoZone[];
+  accessible: MestoAmenity[];
+  chargers: MestoAmenity[];
+  listings: MestoListing[];
 }

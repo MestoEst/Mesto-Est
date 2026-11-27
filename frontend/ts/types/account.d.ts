@@ -109,6 +109,21 @@ interface MestoBooking {
 }
 
 interface MestoListing {
+  spotId?: MestoSpotId;
+  bay?: number;
+  num?: number;
+  street?: string;
+  owner?: string;
+  rating?: string;
+  rev?: number;
+  hour?: number;
+  day?: number;
+  month?: number;
+  free?: boolean;
+  avail?: string[];
+  walk?: number;
+  cov?: boolean;
+  ev?: boolean;
   id: string;
   zone: MestoZoneId;
   title: string;
@@ -117,6 +132,9 @@ interface MestoListing {
 }
 
 interface MestoStreet {
+  spots: number;
+  bc: MestoPoint[];
+  c: MestoPoint;
   id: string;
   name: string;
   zones: MestoZoneId[];
