@@ -35,7 +35,7 @@ function frac(z: MestoZone, t?: MestoForecast): number {
 
   return SPOTS.counts(z).free / z.bays.length;
 }
-function freeEst(z: MestoZone,t?: MestoForecast): number{return 0;} // SPOTS supplies the presentation count after loading.
+var freeEst = function(z: MestoZone,t?: MestoForecast): number{return 0;}; // SPOTS supplies the presentation count after loading.
 function pct(z: MestoZone,t?: MestoForecast): number{return Math.round(frac(z,t)*100);}
 function level(z: MestoZone): 'hi' | 'mid' | 'lo'{var c=frac(z);return c>=.6?'hi':c>=.35?'mid':'lo';}
 function lvlText(z: MestoZone): string{var l=level(z);return l==='hi'?'Места есть':l==='mid'?'Придётся поискать':'Почти нет мест';}

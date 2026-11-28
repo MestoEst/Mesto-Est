@@ -8,11 +8,12 @@
     "build:ts": "tsc",
     "watch:ts": "tsc --watch",
     "test:api-client": "npm run build:ts && node --test tests/api_client.test.cjs",
-    "test:typescript": "npm run build:ts && node --test tests/api_client.test.cjs tests/api_zones.test.cjs tests/account_owner.test.cjs tests/core_data.test.cjs tests/rent_offer.test.cjs tests/bonus.test.cjs",
+    "test:typescript": "npm run build:ts && node --test tests/api_client.test.cjs tests/api_zones.test.cjs tests/account_owner.test.cjs tests/core_data.test.cjs tests/rent_offer.test.cjs tests/bonus.test.cjs tests/spots_geometry.test.cjs",
     "test:account-browser": "npm run build:ts && node --test tests/browser_account.cjs",
-    "test:typescript-browser": "npm run build:ts && node --test tests/browser_account.cjs tests/browser_core.cjs tests/browser_rent.cjs tests/browser_map_panel.cjs"
+    "test:typescript-browser": "npm run build:ts && node --test tests/browser_account.cjs tests/browser_core.cjs tests/browser_rent.cjs tests/browser_map_panel.cjs tests/browser_map_layers.cjs"
   },
   "devDependencies": {
+    "@types/leaflet": "1.9.21",
     "playwright": "1.62.1",
     "typescript": "5.9.3"
   }

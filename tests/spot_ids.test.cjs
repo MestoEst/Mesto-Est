@@ -1,5 +1,5 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const data=JSON.parse(fs.readFileSync('main/data/spots.geojson'));data.features.forEach(f=>f.properties.is_occupied=null);
+const data=require('./helpers/spot_fixture.cjs').canonicalResponse();
 const store={me_map_v2:'[{"legacy":"custom geometry"}]',me_map_v2_before_ids:'original backup'};
 const c={window:{console},localStorage:{getItem:k=>store[k]||null,setItem:(k,v)=>store[k]=v}};
 vm.createContext(c);vm.runInContext(fs.readFileSync('static/js/data/mesto-data.js','utf8'),c);
@@ -66,3 +66,4 @@ assert.equal(c.SPOTS.isEstimate(z, k), true);
 console.log(
   'PASS: stable IDs, geometry, null-as-free, status isolation and forecast mode.'
 );
+

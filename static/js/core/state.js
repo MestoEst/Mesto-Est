@@ -34,7 +34,7 @@ function frac(z, t) {
     }
     return SPOTS.counts(z).free / z.bays.length;
 }
-function freeEst(z, t) { return 0; } // SPOTS supplies the presentation count after loading.
+var freeEst = function (z, t) { return 0; }; // SPOTS supplies the presentation count after loading.
 function pct(z, t) { return Math.round(frac(z, t) * 100); }
 function level(z) { var c = frac(z); return c >= .6 ? 'hi' : c >= .35 ? 'mid' : 'lo'; }
 function lvlText(z) { var l = level(z); return l === 'hi' ? 'Места есть' : l === 'mid' ? 'Придётся поискать' : 'Почти нет мест'; }
