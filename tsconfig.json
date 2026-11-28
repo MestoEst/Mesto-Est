@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "none",
+    "moduleDetection": "legacy",
+    "lib": [
+      "ES2020",
+      "DOM"
+    ],
+    "types": [
+      "leaflet"
+    ],
+    "rootDir": "frontend/ts",
+    "outDir": "static/js",
+    "strict": true,
+    "noEmitOnError": true,
+    "forceConsistentCasingInFileNames": true,
+    "newLine": "lf"
+  },
+  "include": [
+    "frontend/ts/**/*.ts"
+  ]
+}
