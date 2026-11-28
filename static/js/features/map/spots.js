@@ -170,6 +170,7 @@ var SPOTS = (function () {
     function haloColor() { return C.asph; }
     /* 1-й шаг: слои под местами (асфальт). Вызывать до создания полигонов, карте вид пока не нужен */
     function attach(m) {
+        detach();
         map = m;
         geo = Object.create(null);
         carM = Object.create(null);
@@ -189,6 +190,23 @@ var SPOTS = (function () {
         });
         carLayer = L.layerGroup().addTo(map);
         numLayer = L.layerGroup().addTo(map);
+    }
+    function detach() {
+        map?.off('zoomend', onZoom);
+        map?.off('moveend', sync);
+        map = null;
+        haloLayer = null;
+        sel = null;
+        carLayer = null;
+        numLayer = null;
+        halos = [];
+        geo = Object.create(null);
+        carM = Object.create(null);
+        numM = Object.create(null);
+        zoneM = Object.create(null);
+        leaving = Object.create(null);
+        fx = Object.create(null);
+        lastZoom = null;
     }
     /* 2-й шаг: когда у карты уже есть вид (после fitBounds) */
     function start() {
@@ -358,7 +376,7 @@ var SPOTS = (function () {
     }
     return {
         id: key, counts: counts, confirmedFree: confirmedFree, isEstimate: isEstimate, isFree: isFree, setBay: setBay, strip: strip, spotRow: spotRow, listingAt: listingAt, carSVG: carSVG, variant: variant,
-        attach: attach, start: start, colors: colors, sync: sync, onZoom: onZoom, themeChanged: themeChanged, updateSel: updateSel, bayStyle: bayStyle, slotLatLngs: slotLatLngs, info: info,
+        attach: attach, detach: detach, start: start, colors: colors, sync: sync, onZoom: onZoom, themeChanged: themeChanged, updateSel: updateSel, bayStyle: bayStyle, slotLatLngs: slotLatLngs, info: info,
         streetPills: streetPills, ppm: function () { return map ? ppm() : 1; }, nearZoom: function () { return !!map && map.getZoom() >= MIN_ZOOM; }
     };
 })();

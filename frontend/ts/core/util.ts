@@ -12,8 +12,8 @@ var esc = function(s: unknown){ return String(s == null ? '' : s).replace(/[&<>"
 /* ---------- швы между модулями ---------- */
 /* Карта (MAP), блок владельца (OWN) и связь с сервером (API) живут в своих файлах.
    Если файла нет или он сломался, остальное приложение продолжает работать. */
-var MAP: { reset?: () => void; [name: string]: ((...args: never[]) => unknown) | undefined } = {};
-function mapCall(name: string, ...args: unknown[]): unknown {
+var MAP: MestoMapApi = {};
+function mapCall<K extends keyof MestoMapApi>(name: K, ...args: Parameters<NonNullable<MestoMapApi[K]>>): unknown {
   var f = MAP[name];
   return typeof f === 'function' ? Reflect.apply(f, null, args) : undefined;
 }

@@ -8,16 +8,16 @@ const spots = {
   zones: [{ id: 'zone-test', name: 'Зона 1', display_number: 1, display_order: 1, street_id: 'street-test', street_name: 'Тестовая улица', appearance: {} }],
   features: [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[27.66, 53.95], [27.66005, 53.95], [27.66005, 53.95003], [27.66, 53.95003], [27.66, 53.95]]] }, properties: { id: 'spot-test', code: 'spot-test', zone: 'zone-test', block: '', display_number: 1, display_order: 1, row_id: 'row-test', appearance: {}, is_occupied: false, updated_at: null, usual_free_percent: null } }]
 };
-async function open(browser, t, { loggedIn = false, pathname = '/register', rejectUpload = false, router = true, flags = {}, userFields = {}, ownerFields = {}, apiHandler, leaflet = false, styles = false, spotsData = spots, beforeLoad } = {}) {
+async function open(browser, t, { loggedIn = false, pathname = '/register', rejectUpload = false, router = true, flags = {}, userFields = {}, ownerFields = {}, apiHandler, leaflet = false, styles = false, spotsData = spots, beforeLoad, standalone = false } = {}) {
   const context = await browser.newContext();
   t.after(() => context.close());
   const page = await context.newPage(), errors = [], requests = [];
   let owner = { ...ownerPayload(), ...ownerFields }, docId = 0;
   page.on('pageerror', err => errors.push(err.message));
-  let html = fs.readFileSync(path.join(root, 'frontend/templates/mesto_prototype.html'), 'utf8')
+  let html = fs.readFileSync(path.join(root, standalone ? 'frontend/index.html' : 'frontend/templates/mesto_prototype.html'), 'utf8')
     .replace('{% load static %}', '').replace(/<link\b[^>]*>/g, tag => styles ? tag : '')
     .replace(/{% static '([^']+)' %}/g, '/static/$1')
-    .replace(/<script src="\/static\/vendor\/leaflet\/leaflet.js"><\/script>/, tag => leaflet ? tag : '');
+    .replace(/<script src="(?:\/static|\.\.\/static)\/vendor\/leaflet\/leaflet.js"><\/script>/, tag => leaflet ? tag : '');
   await page.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.hostname !== 'mesto.test') return route.abort();
@@ -25,7 +25,9 @@ async function open(browser, t, { loggedIn = false, pathname = '/register', reje
     if (p.startsWith('/static/')) {
       const file = path.resolve(root, '.' + p);
       if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
-      return route.fulfill({ contentType: p.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8', body: fs.readFileSync(file) });
+      let body = fs.readFileSync(file, 'utf8');
+      if(p === '/static/js/config/django.js') body += '\nwindow.MESTO_CONFIG.router = ' + JSON.stringify(router) + '; Object.assign(window.MESTO_CONFIG.api, ' + JSON.stringify(flags) + ');';
+      return route.fulfill({ contentType: p.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8', body });
     }
     if (!p.startsWith('/api/')) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
     requests.push({ url: p, method: req.method(), body: req.postData() });
@@ -56,8 +58,6 @@ async function open(browser, t, { loggedIn = false, pathname = '/register', reje
     if (p === '/api/me/owner/submit/') { owner.status = 'pending'; owner.submitted_at = '26.11 12:00'; return json(owner); }
     return json({ error: 'Неожиданный тестовый адрес: ' + p }, 404);
   });
-  if(router !== true) html = html.replace('router: true', 'router: ' + JSON.stringify(router));
-  if(Object.keys(flags).length) html = html.replace('</script>', 'Object.assign(window.MESTO_CONFIG.api, ' + JSON.stringify(flags) + ');</script>');
   if(beforeLoad) await page.addInitScript(beforeLoad);
   await page.goto('http://mesto.test' + pathname);
   await page.waitForFunction(() => ROUTER.ready && SPOT_DATA.status === 'ready');

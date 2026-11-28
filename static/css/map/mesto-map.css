@@ -7,3 +7,9 @@
 .tiles-soft { filter: grayscale(1) contrast(.5) brightness(1.32) sepia(.1); }
 :root[data-theme="dark"] .tiles-soft { filter: grayscale(1) invert(1) contrast(.5) brightness(.38) sepia(.08); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tiles-soft { filter: grayscale(1) invert(1) contrast(.5) brightness(.38) sepia(.08); } }
+
+
+/* Кнопки управления должны находиться над интерактивным слоем карты. */
+.locbtn{position:absolute;z-index:710;right:14px;top:64px;width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:14px;background:var(--bg);color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.25);cursor:pointer}
+.locbtn.two{top:116px}
+.locbtn:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
