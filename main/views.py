@@ -57,6 +57,7 @@ def owner_payload(profile):
         "parking": profile.parking,
         "addr": profile.addr,
         "place": profile.place,
+        "spot_id": profile.owner_spot.code if profile.owner_spot_id else None,
         "reject_reason": profile.reject_reason,
         "submitted_at": (
             timezone.localtime(submitted_at).strftime("%d.%m %H:%M")
@@ -380,19 +381,42 @@ def owner_detail(request):
     if not all(isinstance(value, str) for value in (addr, place)):
         return JsonResponse({"error": "Адрес и описание должны быть строками"}, status=400)
 
+    addr, place = addr.strip(), place.strip()
+    if len(addr) > 255 or len(place) > 100:
+        return JsonResponse({"error": "Адрес или номер места слишком длинный"}, status=400)
+
+    spot_code = data.get("spot_id")
+    if spot_code is not None and (not isinstance(spot_code, str) or len(spot_code) > 50):
+        return JsonResponse({"error": "Некорректный идентификатор места"}, status=400)
+
+    # Existing clients may omit the field when saving the same address.
+    spot = None
+    if is_owner and "spot_id" not in data and (parking, place) == (profile.parking, profile.place):
+        spot = profile.owner_spot
+    elif is_owner and spot_code:
+        spot = ParkingSpot.objects.filter(
+            code=spot_code, dataset=DATASET, is_active=True, zone__street_id=parking,
+        ).first()
+        if spot is None or not place.isascii() or not place.isdecimal() or spot.display_number != int(place):
+            return JsonResponse({"error": "Выбранное место не совпадает с улицей и номером"}, status=400)
+
+    changed_place = (parking, addr, place, getattr(spot, "pk", None)) != (
+        profile.parking, profile.addr, profile.place, profile.owner_spot_id,
+    )
     profile.is_owner = is_owner
     profile.parking = parking
-    profile.addr = addr.strip()
-    profile.place = place.strip()
+    profile.addr = addr
+    profile.place = place
+    profile.owner_spot = spot
 
-    if not is_owner:
-        profile.owner_status = "none"
+    fields = ["is_owner", "parking", "addr", "place", "owner_spot"]
+    if not is_owner or changed_place or profile.owner_status == "none":
+        profile.owner_status = "draft" if is_owner else "none"
         profile.owner_submitted_at = None
         profile.reject_reason = ""
-    elif profile.owner_status == "none":
-        profile.owner_status = "draft"
+        fields += ["owner_status", "owner_submitted_at", "reject_reason"]
 
-    profile.save()
+    profile.save(update_fields=fields)
 
     return JsonResponse(owner_payload(profile))
 
@@ -601,6 +625,17 @@ log = logging.getLogger(__name__)
 MAX_SIGNATURE_CHARS = 400_000           # ~300 КБ картинки в base64
 
 
+def signature_png(signature):
+    prefix = "data:image/png;base64,"
+    if not isinstance(signature, str) or not signature.startswith(prefix) or len(signature) > MAX_SIGNATURE_CHARS:
+        return None
+    try:
+        png = base64.b64decode(signature[len(prefix):], validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    return png if png.startswith(b"\x89PNG") else None
+
+
 def owner_email_for(listing_id):
     """Почта владельца места по номеру объявления. Объявлений на сервере пока нет (флаг listings выключен),
     поэтому возвращаем None: владелец получит копию, когда появятся объявления и брони (docs/API.md, «Аренда»)."""
@@ -632,15 +667,9 @@ def contract_copy(request):
         return JsonResponse({"error": "Проверьте сумму договора"}, status=400)
 
     sig = data.get("signature")
-    prefix = "data:image/png;base64,"
-    if not isinstance(sig, str) or not sig.startswith(prefix) or len(sig) > MAX_SIGNATURE_CHARS:
-        return JsonResponse({"error": "Поставьте подпись в окошке"}, status=400)
-    try:
-        png = base64.b64decode(sig[len(prefix):], validate=True)
-    except (binascii.Error, ValueError):
-        return JsonResponse({"error": "Подпись не читается"}, status=400)
-    if not png.startswith(b"\x89PNG"):
-        return JsonResponse({"error": "Подпись не читается"}, status=400)
+    png = signature_png(sig)
+    if png is None:
+        return JsonResponse({"error": "Поставьте подпись в окошке или проверьте её формат"}, status=400)
 
     place = str(data.get("place") or "").strip()[:100]
     owner = str(data.get("owner") or "").strip()[:200]
@@ -650,9 +679,6 @@ def contract_copy(request):
         when_text=when_text, total=total, signature=sig)
 
     recipients = [request.user.email] if request.user.email else []
-    owner_email = owner_email_for(data.get("listing"))
-    if owner_email:
-        recipients.append(owner_email)
     sent = False
     if recipients:
         name = (request.user.get_full_name() or request.user.email).strip()

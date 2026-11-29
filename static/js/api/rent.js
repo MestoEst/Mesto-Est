@@ -12,7 +12,7 @@
     function mapListing(j) {
         if (!j)
             throw new Error('Сервер не вернул объявление');
-        return { id: String(j.id), title: j.title, spotId: j.spot_id, zone: j.zone, owner: j.owner, rating: j.rating || '', rev: j.reviews || 0,
+        return { id: String(j.id), title: j.title, spotId: j.spot_id, num: j.place_no, street: j.street, dateFrom: j.date_from, timeFrom: j.time_from, zone: j.zone, owner: j.owner, rating: j.rating || '', rev: j.reviews || 0,
             hour: price(j.hour_price), day: price(j.day_price), month: price(j.month_price), free: !!j.free,
             whenText: j.when_text || '', avail: j.avail || [], walk: j.walk || 3, cov: j.covered !== false, ev: !!j.ev, mine: !!j.mine, verified: !!j.verified };
     }
@@ -20,36 +20,50 @@
         if (!j)
             throw new Error('Сервер не вернул бронирование');
         return { id: String(j.id), listing: String(j.listing), fmt: j.fmt, qty: j.qty, qtyText: j.qty_text,
-            when: j.when_text, total: price(j.total) || 0, status: j.status, createdAt: j.created_at || '', acceptedAt: j.accepted_at || '' };
+            when: j.when_text, total: price(j.total) || 0, status: j.status, createdAt: j.created_at || '', acceptedAt: j.accepted_at || '', sig: j.signature || undefined };
     }
+    let listingRevision = 0, bookingRevision = 0;
     function loadListings() {
-        const user = state.user;
+        const user = state.user, revision = ++listingRevision;
         API.get('/api/listings/').then(function (list) {
-            if (state.user !== user)
+            if (state.user !== user || revision !== listingRevision)
                 return;
             var all = (list || []).map(mapListing);
             DISTRICT.listings = all.filter(function (l) { return !l.mine; });
             state.mine = all.filter(function (l) { return l.mine; });
-            repaint();
+            if (state.tab === 'rent' || state.tab === 'map')
+                repaint();
         }).catch(soft);
     }
     function loadBookings() {
         const user = state.user;
         if (!user)
             return;
+        const revision = ++bookingRevision;
         API.get('/api/bookings/').then(function (j) {
-            if (state.user !== user)
+            if (state.user !== user || revision !== bookingRevision)
                 return;
             const mine = (j?.mine || []).map(mapBooking), incoming = (j?.incoming || []).map(mapBooking);
             state.bookings = mine;
             state.incoming = incoming;
-            repaint();
+            if (state.tab === 'rent' || state.tab === 'account')
+                repaint();
         }).catch(soft);
     }
     ev('session', function () { if (on('listings'))
         loadListings(); if (on('bookings'))
         loadBookings(); });
-    ev('logout', function () { state.incoming = []; });
+    ev('tab', function (tab) {
+        if (tab === 'rent' && on('listings'))
+            loadListings();
+        if ((tab === 'rent' || tab === 'account') && on('bookings'))
+            loadBookings();
+    });
+    ev('logout', function () {
+        state.incoming = [];
+        if (on('listings'))
+            DISTRICT.listings = [];
+    });
     ev('publish', function (d) {
         if (!on('listings'))
             return;
@@ -64,9 +78,13 @@
             if (state.user !== user)
                 return;
             var s = mapListing(j), i = state.mine.indexOf(l);
+            listingRevision++;
             if (i >= 0)
                 state.mine[i] = s;
+            else
+                state.mine.unshift(s);
             repaint();
+            d.done?.(true);
         }).catch(function (e) {
             if (state.user !== user)
                 return;
@@ -75,10 +93,11 @@
                 state.mine.splice(i, 1);
             repaint();
             say(e);
+            d.done?.(false);
         });
     });
     ev('book', function (d) {
-        if (!on('contracts') || !d.signature)
+        if (on('bookings') || !on('contracts') || !d.signature)
             return;
         const user = state.user;
         var b = d.booking, l = listing(String(b.listing));
@@ -98,16 +117,20 @@
         const user = state.user;
         var b = d.booking;
         API.post('/api/bookings/', {
-            listing: b.listing, fmt: d.fmt, qty: d.qty, date: d.date, time: d.time, accepted_terms: true
+            listing: b.listing, fmt: d.fmt, qty: d.qty, date: d.date, time: d.time, accepted_terms: true, signature: d.signature
         }).then(function (j) {
             if (state.user !== user)
                 return;
             var s = mapBooking(j), i = state.bookings.indexOf(b);
+            bookingRevision++;
             // Подпись находится в локальной брони, ответ API может её не возвращать.
-            s.sig = b.sig;
+            s.sig = s.sig || b.sig;
             if (i >= 0)
                 state.bookings[i] = s;
+            else
+                state.bookings.unshift(s);
             repaint();
+            d.done?.(true);
         }).catch(function (e) {
             if (state.user !== user)
                 return;
@@ -116,6 +139,7 @@
                 state.bookings.splice(i, 1);
             repaint();
             say(e);
+            d.done?.(false);
         });
     });
     ev('answer', function (d) {
@@ -126,8 +150,10 @@
             if (state.user !== user)
                 return;
             var s = mapBooking(j);
+            bookingRevision++;
             state.incoming = (state.incoming || []).map(function (x) { return x.id === s.id ? { ...s, sig: x.sig } : x; });
             repaint();
+            toast(s.status === 'confirmed' ? 'Бронь подтверждена' : 'Запрос отклонён');
         }).catch(function (e) { if (state.user === user) {
             say(e);
             loadBookings();

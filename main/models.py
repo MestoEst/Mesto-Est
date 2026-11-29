@@ -93,6 +93,7 @@ class UserProfile(models.Model):
     parking = models.CharField(max_length=50, default="other")
     addr = models.CharField(max_length=255, blank=True)
     place = models.CharField(max_length=100, blank=True)
+    owner_spot = models.ForeignKey(ParkingSpot, null=True, blank=True, on_delete=models.SET_NULL)
     reject_reason = models.TextField(blank=True)
     owner_submitted_at = models.DateTimeField(null=True, blank=True)
 
@@ -144,3 +145,35 @@ class ContractCopy(models.Model):
 
     def __str__(self):
         return f"{self.booking_ref}: {self.title}"
+
+
+class RentalListing(models.Model):
+    spot = models.OneToOneField(ParkingSpot, on_delete=models.PROTECT)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    date_from = models.DateField()
+    date_to = models.DateField()
+    time_from = models.TimeField(null=True)
+    time_to = models.TimeField(null=True)
+    fmt = models.CharField(max_length=5)
+    price = models.DecimalField(max_digits=8, decimal_places=2)
+    ev = models.BooleanField(default=False)
+
+
+class RentalBooking(models.Model):
+    listing = models.ForeignKey(RentalListing, on_delete=models.PROTECT)
+    renter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    fmt = models.CharField(max_length=5)
+    qty = models.PositiveSmallIntegerField()
+    total = models.DecimalField(max_digits=10, decimal_places=2)
+    signature = models.TextField()
+    status = models.CharField(max_length=9, default="request")
+    created_at = models.DateTimeField(auto_now_add=True)
+    accepted_at = models.DateTimeField(null=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["listing", "status", "starts_at"])]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(ends_at__gt=models.F("starts_at")), name="rental_booking_positive_duration"),
+        ]

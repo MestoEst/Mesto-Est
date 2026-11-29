@@ -1,10 +1,13 @@
 from django.urls import path, re_path
 from django.views.generic import RedirectView
 
-from . import views
+from . import rent, views
 
 urlpatterns = [
     # API
+    path("api/listings/", rent.listings),
+    path("api/bookings/", rent.bookings),
+    path("api/bookings/<int:booking_id>/answer/", rent.answer),
     path("api/spots/", views.spots_geojson),
     path("api/spots/<str:code>/status/", views.set_status),
     path("api/spots/<str:code>/heatmap/", views.spot_heatmap),

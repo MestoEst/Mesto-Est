@@ -123,6 +123,7 @@ function applyCanonical(data: unknown): void{
   // Publish only a fully validated response. Old localStorage never enters this path.
   ZS=list;STREETS=Object.keys(streets).map(function(id){var st=streets[id];st.bc.forEach(function(c){st.c[0]+=c[0]/st.bc.length;st.c[1]+=c[1]/st.bc.length;});return st;});
   DISTRICT.zones=ZS;FEATS=data.features;
+  if (typeof API !== 'undefined' && API.on('listings')) return;
   DISTRICT.listings=MAP_EXTRAS.listings.map(function(l){return Object.assign({},l);}).filter(function(l){
     var match: MestoBayMatch | undefined;
     for(var z of ZS){ var k = z.bays.findIndex(function(b){ return b.id === l.spotId; }); if(k >= 0){ match = {z:z,b:z.bays[k],k:k}; break; } }

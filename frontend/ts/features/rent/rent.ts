@@ -42,6 +42,7 @@ function rentView(){
 }
 
 /* ---------- бронь и договор (окно поверх страницы) ---------- */
+var bookingInFlight: MestoBookingDraft | null = null;
 var bk: MestoBookingDraft | null = null, BOOK_DOCS = ['offer', 'contract', 'privacy'];
 function openBooking(){ openModal(bookingHtml()); sigDraw(); }
 /* подпись: рисуется на канве, хранится как картинка (data URL) в брони и уходит на сервер вместе с запросом */
@@ -110,8 +111,8 @@ function bookingHtml(): string{
     '<div class="two" style="margin-bottom:12px"><div><label class="sm muted" for="bk-d">Дата</label><input id="bk-d" type="date" min="'+ymd(new Date())+'" value="'+draft.date+'"></div><div><label class="sm muted" for="bk-t">Начало</label><input id="bk-t" type="time" value="'+draft.time+'"></div></div>' +
     (draft.fmt==='month' ? '' : '<div class="num" style="margin-bottom:6px"><span class="nm">'+(draft.fmt==='hour'?'Сколько часов':'Сколько суток')+'</span><div class="step"><button type="button"'+A('bq','-1')+' aria-label="Меньше">−</button><b>'+draft.qty+'</b><button type="button"'+A('bq','1')+' aria-label="Больше">+</button></div></div>') +
     '<div class="sum"><span class="muted">Итого</span><b>'+(total?money(total):'бесплатно')+'</b></div>' +
-    '<div class="doc"><p><b>Договор сформируется автоматически</b></p><p>Из ваших данных и данных владельца. Вы принимаете его в приложении, владелец подтверждает запрос, и договор вступает в силу. Подписывать бумаги не нужно.</p><p><button type="button" class="linkbtn"'+A('doc','contract')+'>Посмотреть шаблон договора</button></p></div>' +
-    '<div class="sigbox"><div class="lbl" style="margin-bottom:6px">Ваша подпись</div><p class="muted sm" style="margin:0 0 8px">Нарисуйте подпись пальцем или мышью. Она подставится в договор. Копия договора придёт на почту вам и владельцу.</p>' +
+    '<div class="doc"><p><b>'+(live('bookings') ? 'Подтверждение брони' : 'Договор сформируется автоматически')+'</b></p><p>'+(live('bookings') ? 'Владелец получит запрос и сможет подтвердить или отклонить бронь.' : 'Из ваших данных и данных владельца. Вы принимаете его в приложении, владелец подтверждает запрос, и договор вступает в силу. Подписывать бумаги не нужно.')+'</p><p><button type="button" class="linkbtn"'+A('doc','contract')+'>Посмотреть шаблон договора</button></p></div>' +
+    '<div class="sigbox"><div class="lbl" style="margin-bottom:6px">Ваша подпись</div><p class="muted sm" style="margin:0 0 8px">Нарисуйте подпись пальцем или мышью. Она подставится в договор. '+(live('bookings') ? 'Подпись сохранится вместе с запросом.' : 'Копия договора придёт на почту вам и владельцу.')+'</p>' +
     '<canvas id="sig" width="640" height="220" aria-label="Поле для подписи"></canvas><div class="sigrow"><span class="muted sm">'+(draft.sig ? 'Подпись есть' : 'Подписи пока нет')+'</span><button type="button" class="chip"'+A('sigclear')+'>Очистить</button></div></div>' +
     consentHtml('book', BOOK_DOCS) +
     '<div class="two"><button type="button" class="cta ghost"'+A('close')+'>Отмена</button><button type="button" class="cta"'+A('send')+'>Отправить запрос</button></div>';
@@ -121,7 +122,7 @@ function agreementHtml(b: MestoBooking | undefined): string{
   var l = listing(b.listing), u = state.user;
   if(!l) return '<p class="muted">Объявление недоступно.</p>';
   return '<div class="l-title" style="font-size:22px;margin-bottom:12px">Договор</div><div class="doc">' +
-    '<p><b>Стороны.</b> Владелец: '+esc(l.owner)+'. Пользователь: '+fullName(u)+', ИН '+esc(maskId(u.pid))+'.</p>' +
+    '<p><b>Стороны.</b> Владелец: '+esc(l.owner)+'. Пользователь: '+fullName(u)+(live('bookings') ? '' : ', ИН '+esc(maskId(u.pid)))+'.</p>' +
     '<p><b>Предмет.</b> Предоставление машино-места: '+(l.num ? '№'+l.num+', ' : '')+esc(l.title)+', '+esc(parkName(l))+'.</p>' +
     '<p><b>Срок.</b> '+esc(b.when)+', '+esc(b.qtyText)+'. <b>Цена.</b> '+(b.total?money(b.total):'бесплатно')+'</p>' +
     '<p><b>Правила.</b> Один автомобиль, правила паркинга и ТС, фото состояния места при въезде и выезде.</p>' +
@@ -142,13 +143,13 @@ act('book', function(v){
   var selected = v ? listing(v) : undefined;
   if(!selected){ toast('Объявление недоступно'); return; }
   if(selected.mine){ toast('Это ваше место'); return; }
-  if(!state.user.pid){ AUTH.needPassport('Чтобы бронировать, добавьте паспортные данные: они нужны для договора'); return; }
-  bk = {id:selected.id, fmt:'', qty:1, date:ymd(new Date()), time:'19:00', total:0, sig:''}; openBooking();
+  if(!live('bookings') && !state.user.pid){ AUTH.needPassport('Чтобы бронировать, добавьте паспортные данные: они нужны для договора'); return; }
+  bk = {id:selected.id, fmt:'', qty:1, date:selected.dateFrom && selected.dateFrom > ymd(new Date()) ? selected.dateFrom : ymd(new Date()), time:selected.timeFrom || '19:00', total:0, sig:''}; openBooking();
 });
 act('bf', function(v){ if(!bk || !isRentalFormat(v)) return; bk.fmt = v; bk.qty = 1; openBooking(); });
 act('bq', function(v){ if(!bk || (v !== '1' && v !== '-1')) return; bk.qty += Number(v); openBooking(); });
 act('send', function(){
-  if(!bk || !state.user) return;
+  if(!bk || !state.user || bookingInFlight === bk) return;
   if(!listing(bk.id)){ toast('Объявление недоступно'); return; }
   if(!isRentalFormat(bk.fmt)){ toast('Выберите формат аренды'); return; }
   var ce = consentCheck('book', BOOK_DOCS); if(ce){ toast(ce); return; }
@@ -156,14 +157,24 @@ act('send', function(){
   if(!bk.sig){ toast('Поставьте подпись в окошке'); return; }
   var qt = bk.fmt==='month' ? '1 мес.' : bk.qty+' '+(bk.fmt==='hour'?'ч':'сут.');
   var nb: MestoBooking = {id:'b'+(state.nextId++), listing:bk.id, fmt:bk.fmt, qty:bk.qty, qtyText:qt, when:fmtD(bk.date)+', с '+bk.time, total:bk.total, status:'request', createdAt:stamp(), sig:bk.sig};
-  state.bookings.unshift(nb); emit('book', {booking:nb, fmt:bk.fmt, qty:bk.qty, date:bk.date, time:bk.time, signature:bk.sig, mailTo:[state.user.email]} satisfies MestoBookEvent);
-  consentReset('book'); closeModal(); state.tab = 'rent'; render(true); toast('Запрос отправлен владельцу');
+  const submittedDraft = bk;
+  function finish(ok: boolean){
+    if(bookingInFlight === submittedDraft) bookingInFlight = null;
+    if(ok && bk === submittedDraft){
+      consentReset('book'); closeModal(); state.tab = 'rent'; render(true); toast('Запрос отправлен владельцу');
+    }
+  }
+  if(live('bookings')) bookingInFlight = bk;
+  else state.bookings.unshift(nb);
+  emit('book', {booking:nb, fmt:bk.fmt, qty:bk.qty, date:bk.date, time:bk.time, signature:bk.sig, mailTo:[state.user.email], done:finish} satisfies MestoBookEvent);
+  if(!live('bookings')) finish(true);
 });
 act('ans', function(v){
   if(!v) return;
   var separator = v.indexOf(':'), p = [v.slice(0,separator), v.slice(separator+1)];
   if(separator < 0 || (p[0] !== 'ok' && p[0] !== 'no') || !p[1]) return;
   emit('answer', {id:p[1], ok:p[0] === 'ok'} satisfies MestoAnswerEvent);
+  if(live('bookings')) return;
   state.bookings.concat(state.incoming || []).forEach(function(b){ if(b.id === p[1]){ b.status = p[0] === 'ok' ? 'confirmed' : 'declined'; if(p[0] === 'ok') b.acceptedAt = stamp(); } });
   render(); toast(p[0]==='ok' ? 'Подтверждено. Договор принят обеими сторонами' : 'Запрос отклонён');
 });
