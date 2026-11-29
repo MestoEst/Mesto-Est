@@ -260,3 +260,11 @@ npm run test:typescript-browser
 Не добавляйте в Git рабочие базы, документы пользователей, пароли, ключи и персональные данные. Изменения схемы базы оформляйте миграциями, изменения парковочной геометрии — через контролируемый GeoJSON с сохранением постоянных ID.
 
 Вопросы и предложения: [Issues](https://github.com/MestoEst/Mesto-Est/issues). Код и обсуждение изменений: [репозиторий](https://github.com/MestoEst/Mesto-Est) и [Pull requests](https://github.com/MestoEst/Mesto-Est/pulls).
+
+
+
+
+
+
+
+Аня - босс
