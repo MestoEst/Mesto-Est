@@ -33,6 +33,7 @@ from .models import (
     RentalBooking,
 )
 
+from .identity import identity_status
 from .spot_identity import DATASET
 
 DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
@@ -154,9 +155,7 @@ def register(request):
         "patronymic": user.profile.patronymic,
         "phone": user.profile.phone,
         "email": user.email,
-        "passport_set": False,
-        "pid_masked": None,
-        "passport_masked": None,
+        **identity_status(user.profile),
         "owner": owner_payload(user.profile)
     }, status=201)
 
@@ -316,9 +315,7 @@ def login(request):
         "patronymic": profile.patronymic,
         "phone": profile.phone,
         "email": user.email,
-        "passport_set": False,
-        "pid_masked": None,
-        "passport_masked": None,
+        **identity_status(profile),
         "owner": owner_payload(profile)
     })
 
@@ -345,9 +342,7 @@ def me(request):
         "patronymic": profile.patronymic,
         "phone": profile.phone,
         "email": user.email,
-        "passport_set": False,
-        "pid_masked": None,
-        "passport_masked": None,
+        **identity_status(profile),
         "owner": owner_payload(profile)
     })
 

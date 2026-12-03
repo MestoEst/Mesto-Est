@@ -129,7 +129,7 @@ act('publish', function(){
   var pv = previewListing();
   if(!state.user){ AUTH.needAccount('Чтобы сдать место, войдите в аккаунт'); return; }
   if(publishingUser === state.user) return;
-  if(!live('listings') && !state.user.pid){ AUTH.needPassport('Чтобы сдавать место, добавьте паспортные данные: они нужны для договора'); return; }
+  if(!state.user.pid){ AUTH.needPassport(live('listings') ? 'Чтобы сдавать место, добавьте идентификационный номер для договора' : 'Чтобы сдавать место, добавьте паспортные данные для договора'); return; }
   if(!ownBay()){ toast('Укажите своё место в аккаунте'); ownCall('go'); return; }
   if(live('listings') ? state.user.owner?.status !== 'verified' : !ownCall('canPublish', true)){ toast('Сначала подтвердите, что вы владелец места'); ownCall('go'); return; }
   if(!offer.from){ toast('Выберите даты, когда место свободно'); return; }

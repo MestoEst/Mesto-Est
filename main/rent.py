@@ -9,6 +9,8 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_POST, require_http_methods
 
+from .agreements import contract_snapshot, MissingIdentity
+from .identity import IdentityUnavailable
 from .models import ParkingSpot, RentalBooking, RentalListing, UserProfile
 from .spot_identity import DATASET
 from .views import signature_png
@@ -117,6 +119,8 @@ def listings(request):
         if not approved.update(owner_status=F("owner_status")):
             return error("Сначала подтвердите право на место", 403)
         profile = approved.get()
+        if not profile.identity_ciphertext:
+            return error("Добавьте идентификационный номер в аккаунте", 409)
         spots = ParkingSpot.objects.filter(
             dataset=DATASET, is_active=True, zone__street_id=profile.parking,
         ).select_related("zone")
@@ -173,6 +177,8 @@ def bookings(request):
             (mine if row.renter_id == user.pk else incoming).append(booking_payload(row, user))
         return JsonResponse({"mine": mine, "incoming": incoming})
 
+    if not UserProfile.objects.filter(user=user).exclude(identity_ciphertext="").exists():
+        return error("Добавьте идентификационный номер в аккаунте", 409)
     data = body(request)
     fmt, qty = data.get("fmt"), data.get("qty")
     if (not isinstance(fmt, str) or fmt not in FORMATS or type(qty) is not int
@@ -207,6 +213,8 @@ def bookings(request):
             return error("Объявление недоступно", 404)
         if listing.owner_id == user.pk:
             return error("Нельзя забронировать своё место", 403)
+        if not listing.owner.profile.identity_ciphertext:
+            return error("Владелец ещё не заполнил данные для договора", 409)
         if fmt != listing.fmt or start <= timezone.now():
             return error("Выберите действующий тариф и время в будущем")
         if (day < listing.date_from
@@ -239,13 +247,27 @@ def answer(request, booking_id):
         return error("Укажите решение по запросу")
     owned = RentalBooking.objects.filter(pk=booking_id, listing__owner=user)
     status = "confirmed" if accept else "declined"
-    if owned.filter(status="request", starts_at__gt=timezone.now()).update(
-        status=status, accepted_at=timezone.now() if accept else None,
-    ):
-        return JsonResponse(booking_payload(owned.get(), user))
-    booking = owned.first()
-    if booking is None:
-        return error("Бронь не найдена", 404)
-    if booking.status == status:
-        return JsonResponse(booking_payload(booking, user))
-    return error("Запрос уже обработан или время брони прошло", 409)
+    with transaction.atomic():
+        # Начинаем с записи, чтобы подтверждение и снимок договора были атомарны и в SQLite.
+        pending = owned.filter(status="request", starts_at__gt=timezone.now())
+        if pending.update(status=F("status")):
+            booking = owned.select_related("listing__spot__zone", "listing__owner__profile", "renter__profile").get()
+            booking.status = status
+            fields = ["status"]
+            if accept:
+                booking.accepted_at = timezone.now()
+                try:
+                    booking.agreement_ciphertext = contract_snapshot(booking, booking.accepted_at)
+                except MissingIdentity:
+                    return error("Для договора владелец и арендатор должны указать идентификационные номера в аккаунте", 409)
+                except IdentityUnavailable:
+                    return error("Хранилище договоров недоступно", 503)
+                fields += ["accepted_at", "agreement_ciphertext"]
+            booking.save(update_fields=fields)
+            return JsonResponse(booking_payload(booking, user))
+        booking = owned.first()
+        if booking is None:
+            return error("Бронь не найдена", 404)
+        if booking.status == status:
+            return JsonResponse(booking_payload(booking, user))
+        return error("Запрос уже обработан или время брони прошло", 409)

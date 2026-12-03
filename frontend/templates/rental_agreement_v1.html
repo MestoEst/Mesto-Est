@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Договор аренды машино-места № {{ agreement.number }}</title>
+  <style>
+    body { font: 1rem/1.6 system-ui, sans-serif; color: #172419; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+    h1 { font-size: 1.65rem; line-height: 1.25; } h2 { font-size: 1.2rem; }
+    dt { font-weight: 600; } dd { margin: 0 0 .75rem; overflow-wrap: anywhere; }
+    @media print { nav { display: none; } body { margin: 0; } }
+  </style>
+</head>
+<body>
+  <nav><a href="/account">Вернуться в аккаунт</a></nav>
+  <main>
+    <h1>Договор аренды машино-места № {{ agreement.number }}</h1>
+    <h2>Стороны</h2>
+    <dl>
+      <dt>Владелец</dt><dd>{{ agreement.owner.name }}<br>Идентификационный номер {{ agreement.owner.pid }}</dd>
+      <dt>Арендатор</dt><dd>{{ agreement.renter.name }}<br>Идентификационный номер {{ agreement.renter.pid }}</dd>
+    </dl>
+    <h2>Место, срок и оплата</h2>
+    <p>Владелец предоставляет арендатору машино-место № {{ agreement.place }} ({{ agreement.address }}) с {{ agreement.starts_at }} по {{ agreement.ends_at }}.</p>
+    <p>Стоимость за весь период — {{ agreement.total }} BYN. По платной брони стороны рассчитываются напрямую.</p>
+    <h2>Использование места</h2>
+    <p>Арендатор размещает один автомобиль, соблюдает правила паркинга и освобождает место к концу срока. Каждая сторона отвечает за причинённый ею вред. Стороны могут зафиксировать состояние места при въезде и выезде.</p>
+    <h2>Подтверждение в приложении</h2>
+    <p>Арендатор отправил запрос {{ agreement.requested_at }}. Владелец подтвердил его {{ agreement.accepted_at }}.</p>
+  </main>
+</body>
+</html>
