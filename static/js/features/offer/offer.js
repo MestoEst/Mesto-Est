@@ -180,8 +180,8 @@ act('publish', function () {
     }
     if (publishingUser === state.user)
         return;
-    if (!live('listings') && !state.user.pid) {
-        AUTH.needPassport('Чтобы сдавать место, добавьте паспортные данные: они нужны для договора');
+    if (!state.user.pid) {
+        AUTH.needPassport(live('listings') ? 'Чтобы сдавать место, добавьте идентификационный номер для договора' : 'Чтобы сдавать место, добавьте паспортные данные для договора');
         return;
     }
     if (!ownBay()) {

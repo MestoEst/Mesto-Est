@@ -106,7 +106,7 @@ test('Исчезнувшее объявление в существующей б
   const { page } = await openRent(t, { flags: { bookings: true }, apiHandler: p => p === '/api/bookings/' ? { body: { mine: [booking({ listing: 'missing', status: 'confirmed' })], incoming: [] } } : undefined });
   await page.waitForFunction(() => state.bookings.length === 1); assert.match(await page.locator('#main').innerText(), /Объявление недоступно/);
   await page.locator('#nav [data-v="account"]').click(); await page.locator('[data-a="agree"]').click();
-  assert.match(await page.locator('#msheet').innerText(), /Объявление недоступно/);
+  assert.equal(await page.locator('#msheet a').getAttribute('href'), '/bookings/8/agreement/');
 });
 
 test('Входящий запрос подтверждается в аккаунте через тестовое API', async t => {
@@ -117,4 +117,5 @@ test('Входящий запрос подтверждается в аккаун
   await page.waitForFunction(() => state.incoming?.length === 1); await page.locator('#nav [data-v="account"]').click();
   await page.locator('[data-a="ans"][data-v="ok:8"]').click(); await page.waitForFunction(() => state.incoming[0].acceptedAt === 'server');
   assert.equal(await page.locator('[data-a="ans"]').count(), 0);
+  assert.equal(await page.getByRole('link', {name:'Договор № 8'}).getAttribute('href'), '/bookings/8/agreement/');
 });

@@ -119,6 +119,12 @@ function bookingHtml(): string{
 }
 function agreementHtml(b: MestoBooking | undefined): string{
   if(!b || !state.user) return '<p class="muted">Договор недоступен.</p>';
+  if(live('bookings')){
+    return '<div class="l-title">Договор № '+esc(b.id)+'</div>' +
+      '<p><a href="/bookings/'+encodeURIComponent(b.id)+'/agreement/">Открыть заполненный договор</a></p>' +
+      (live('contracts') ? '<button type="button" class="chip"'+A('email-contract',b.id)+'>Отправить сведения о брони на мою почту</button>' : '') +
+      '<button type="button" class="cta" style="margin-top:12px"'+A('close')+'>Закрыть</button>';
+  }
   var l = listing(b.listing), u = state.user;
   if(!l) return '<p class="muted">Объявление недоступно.</p>';
   return '<div class="l-title" style="font-size:22px;margin-bottom:12px">Договор</div><div class="doc">' +
@@ -129,8 +135,6 @@ function agreementHtml(b: MestoBooking | undefined): string{
     '<p><b>Принят в приложении.</b> Пользователь: '+esc(b.createdAt)+'. Владелец: '+esc(b.acceptedAt||'ожидается')+'.</p>' +
     (b.sig ? '<p><b>Подпись пользователя.</b></p><img class="sigimg" alt="Подпись пользователя" src="'+esc(b.sig)+'">' : '') +
     '</div>' +
-    (live('bookings') && live('contracts') && b.status === 'confirmed'
-      ? '<button type="button" class="chip" style="margin-top:12px"'+A('email-contract',b.id)+'>Отправить копию на мою почту</button>' : '') +
     '<button type="button" class="cta" style="margin-top:12px"'+A('close')+'>Закрыть</button>';
 }
 
@@ -145,7 +149,7 @@ act('book', function(v){
   var selected = v ? listing(v) : undefined;
   if(!selected){ toast('Объявление недоступно'); return; }
   if(selected.mine){ toast('Это ваше место'); return; }
-  if(!live('bookings') && !state.user.pid){ AUTH.needPassport('Чтобы бронировать, добавьте паспортные данные: они нужны для договора'); return; }
+  if(!state.user.pid){ AUTH.needPassport(live('bookings') ? 'Чтобы бронировать, добавьте идентификационный номер для договора' : 'Чтобы бронировать, добавьте паспортные данные для договора'); return; }
   bk = {id:selected.id, fmt:'', qty:1, date:selected.dateFrom && selected.dateFrom > ymd(new Date()) ? selected.dateFrom : ymd(new Date()), time:selected.timeFrom || '19:00', total:0, sig:''}; openBooking();
 });
 act('bf', function(v){ if(!bk || !isRentalFormat(v)) return; bk.fmt = v; bk.qty = 1; openBooking(); });

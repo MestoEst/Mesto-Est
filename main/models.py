@@ -74,6 +74,7 @@ class UserProfile(models.Model):
         on_delete=models.CASCADE,
         related_name="profile"
     )
+    identity_ciphertext = models.TextField(blank=True, editable=False)
     patronymic = models.CharField(max_length=150, blank=True)
     phone = models.CharField(max_length=30)
     user_agreement = models.BooleanField(default=False)
@@ -172,6 +173,7 @@ class RentalBooking(models.Model):
     status = models.CharField(max_length=9, default="request")
     created_at = models.DateTimeField(auto_now_add=True)
     accepted_at = models.DateTimeField(null=True)
+    agreement_ciphertext = models.TextField(blank=True, editable=False)
 
     class Meta:
         indexes = [models.Index(fields=["listing", "status", "starts_at"])]

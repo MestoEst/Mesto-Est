@@ -32,9 +32,10 @@ var AUTH = (function(){
       consentHtml('signup', SIGNUP_DOCS) + '<button type="button" class="cta" style="margin-top:6px"'+A('signup')+'>Создать аккаунт</button></section>';
   }
   function passportCard(){
-    return '<section class="card"><div class="lbl">Добавьте паспортные данные</div><p class="muted sm" style="margin:6px 0 12px">Нужно один раз, перед первой бронью или публикацией места. Они подставляются в договор. Другая сторона видит только ваше имя.</p>' +
+    const serverBooking = on('bookings');
+    return '<section class="card"><div class="lbl">'+(serverBooking ? 'Добавьте идентификационный номер' : 'Добавьте паспортные данные')+'</div><p class="muted sm" style="margin:6px 0 12px">'+(serverBooking ? 'Номер хранится в зашифрованном виде и доступен сторонам в договоре после подтверждения брони.' : 'Данные подставляются в демонстрационный договор.')+'</p>' +
       '<div class="field"><label class="lbl" for="pp-i">Идентификационный номер</label><input id="pp-i" type="text" placeholder="3010190A001PB1" maxlength="14" autocapitalize="characters" autocomplete="off"></div>' +
-      '<div class="field"><label class="lbl" for="pp-n">Серия и номер паспорта</label><input id="pp-n" type="text" placeholder="MP1234567" maxlength="9" autocapitalize="characters" autocomplete="off"></div>' +
+      (serverBooking ? '' : '<div class="field"><label class="lbl" for="pp-n">Серия и номер паспорта</label><input id="pp-n" type="text" placeholder="MP1234567" maxlength="9" autocapitalize="characters" autocomplete="off"></div>') +
       consentHtml('passport', ['privacy']) + '<button type="button" class="cta" style="margin-top:6px"'+A('passport')+'>Сохранить</button></section>';
   }
   /* то, что видит гость на вкладке «Аккаунт»: переключатель «Новый аккаунт / Уже есть» и нужная форма */
@@ -48,16 +49,16 @@ var AUTH = (function(){
     if(f.password.length < 6) return 'Пароль от 6 знаков';
     return '';
   }
-  function checkPassport(pid: string, pn: string): string{
+  function checkPassport(pid: string, pn: string, serverBooking: boolean): string{
     if(!/^\d{7}[A-Z]\d{3}[A-Z]{2}\d$/.test(pid)) return 'Идентификационный номер: 14 символов, например 3010190A001PB1';
-    if(!/^[A-Z]{2}\d{7}$/.test(pn)) return 'Паспорт: 2 буквы и 7 цифр, например MP1234567';
+    if(!serverBooking && !/^[A-Z]{2}\d{7}$/.test(pn)) return 'Паспорт: 2 буквы и 7 цифр, например MP1234567';
     return '';
   }
 
   /* ================= 3. ДЕЙСТВИЯ ================= */
   /* Отправить человека на вкладку «Аккаунт» с пояснением: используют вкладки «Аренда» и «Сдать» */
   function needAccount(msg: string): void{ state.gate = msg; state.tab = 'account'; render(true); toast('Сначала создайте аккаунт'); }
-  function needPassport(msg: string): void{ state.gate = msg; state.tab = 'account'; render(true); toast('Добавьте паспортные данные'); }
+  function needPassport(msg: string): void{ state.gate = msg; state.tab = 'account'; render(true); toast(on('bookings') ? 'Добавьте идентификационный номер' : 'Добавьте паспортные данные'); }
 
   act('authmode', function(v){ state.authMode = v === 'login' ? 'login' : 'new'; render(); });
   act('signup', function(){
@@ -78,8 +79,15 @@ var AUTH = (function(){
   act('passport', function(){
     if(!state.user) return;
     var pid = inputValue('#pp-i').trim().toUpperCase(), pn = inputValue('#pp-n').trim().toUpperCase();
-    var err = checkPassport(pid, pn) || consentCheck('passport', ['privacy']); if(err){ toast(err); return; }
+    const serverBooking = on('bookings');
+    var err = checkPassport(pid, pn, serverBooking) || consentCheck('passport', ['privacy']); if(err){ toast(err); return; }
     consentReset('passport');
+    if(serverBooking){
+      const input = document.querySelector<HTMLInputElement>('#pp-i');
+      if(input) input.value = '';
+      emit('passport', {pid:pid, passport:''});
+      return;
+    }
     state.user.pid = pid; state.user.passport = pn.slice(0,2)+'•••'+pn.slice(-2); state.gate = '';
     emit('passport', {pid:pid, passport:pn});                        /* → PUT /api/me/passport/ */
     render(true); toast('Данные сохранены');
@@ -125,10 +133,14 @@ var AUTH = (function(){
   ev<MestoPassportEvent>('passport', function(d){
     const user = state.user;
     if(!on('auth') || !user) return;
-    API.put<MestoPassportResponse>('/api/me/passport/', {pid:d.pid, passport:d.passport}).then(function(j){
+    const serverBooking = on('bookings');
+    API.put<MestoPassportResponse>('/api/me/passport/', serverBooking ? {pid:d.pid} : {pid:d.pid, passport:d.passport}).then(function(j){
       if(state.user !== user) return;
       if(!j) throw new Error('Сервер не вернул паспортные данные');
-      if(state.user){ state.user.pid = j.pid_masked || state.user.pid; state.user.passport = j.passport_masked || state.user.passport; render(); }
+      user.pid = j.pid_masked || (serverBooking ? null : user.pid);
+      user.passport = j.passport_masked || (serverBooking ? null : user.passport);
+      if(serverBooking){ state.gate = ''; toast('Идентификационный номер сохранён'); }
+      render();
     }).catch(function(e: unknown){ if(state.user !== user) return; user.pid = null; user.passport = null; render(true); say(e); });
   });
 

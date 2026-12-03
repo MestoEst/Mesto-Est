@@ -1,7 +1,7 @@
 from django.urls import path, re_path
 from django.views.generic import RedirectView
 
-from . import rent, views
+from . import agreements, identity, rent, views
 
 urlpatterns = [
     # API
@@ -15,6 +15,8 @@ urlpatterns = [
     path("api/auth/login/", views.login),
     path("api/auth/logout/", views.logout),
     path("api/me/", views.me),
+    path("api/me/passport/", identity.identity_detail),
+    path("bookings/<int:booking_id>/agreement/", agreements.agreement),
     path("api/me/owner/", views.owner_detail),
     path("api/me/owner/documents/", views.owner_document_upload),
     path("api/me/owner/documents/<int:document_id>/", views.owner_document_delete),
