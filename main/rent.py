@@ -159,7 +159,6 @@ def booking_payload(booking, user):
         "id": booking.pk, "listing": booking.listing_id, "fmt": fmt, "qty": booking.qty,
         "qty_text": qty_text, "when_text": f"{start:%d.%m.%Y %H:%M} — {end:%d.%m.%Y %H:%M}",
         "total": booking.total, "status": booking.status,
-        "agreement_available": bool(booking.agreement_ciphertext) and booking.status == "confirmed",
         "created_at": timezone.localtime(booking.created_at).strftime("%d.%m.%Y %H:%M"),
         "accepted_at": timezone.localtime(booking.accepted_at).strftime("%d.%m.%Y %H:%M") if booking.accepted_at else "",
         "signature": booking.signature if user.pk == booking.renter_id else "",

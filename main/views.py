@@ -4,7 +4,6 @@ import json
 import logging
 import os
 from datetime import timedelta
-from io import BytesIO
 
 from django.db.models import F, Sum
 from django.http import JsonResponse, HttpResponseForbidden, HttpResponseNotFound, HttpResponse, FileResponse
@@ -21,8 +20,8 @@ from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
 from django.conf import settings
 from django.core.mail import EmailMessage
+from django.core.files.storage import default_storage
 from django.contrib.admin.views.decorators import staff_member_required
-from django.views.decorators.debug import sensitive_variables
 from .models import (
     ParkingSpot,
     SpotObservation,
@@ -31,13 +30,10 @@ from .models import (
     ParkingZone,
     ContractCopy,
     OwnerDocument,
-    OwnerDocumentContent,
     RentalBooking,
 )
 
-from .documents import decrypt_document, encrypt_document, queue_legacy_file, retention_cutoff
-from .identity import IdentityUnavailable, identity_status
-from .limits import rate_limit
+from .identity import identity_status
 from .spot_identity import DATASET
 
 DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
@@ -173,9 +169,7 @@ def index(request):
 def app_page(request, **kwargs):
     """Любая страница сайта (/map, /rent, /offer, /account, /login, /register, /docs/...).
     Отдаёт приложение, нужный раздел открывает JS по адресу. Кука csrftoken нужна для POST-запросов API."""
-    return render(request, 'mesto_prototype.html', {
-        "disable_contract_email": settings.MESTO_PILOT and not settings.MESTO_PILOT_EMAIL,
-    })
+    return render(request, 'mesto_prototype.html')
 
 
 
@@ -234,20 +228,20 @@ def set_status(request, code):
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Войдите в аккаунт, чтобы обновить статус места"}, status=401)
 
+    spot = get_object_or_404(ParkingSpot.objects.select_for_update(), dataset=DATASET, is_active=True, code=code)
     try:
         occupied = json.loads(request.body).get("is_occupied")
-    except (json.JSONDecodeError, UnicodeDecodeError, AttributeError):
+    except (json.JSONDecodeError, AttributeError):
         return JsonResponse({"error": "invalid JSON"}, status=400)
     if not isinstance(occupied, bool):
         return JsonResponse({"error": "is_occupied must be true or false"},
                             status=400)
 
     now = timezone.localtime()
-    spots = ParkingSpot.objects.filter(dataset=DATASET, is_active=True, code=code)
-    if not spots.update(is_occupied=occupied, status_updated_at=now):
-        return HttpResponseNotFound()
-    spot = spots.get()
     SpotObservation.objects.create(spot=spot, is_occupied=occupied)
+    spot.is_occupied = occupied
+    spot.status_updated_at = now
+    spot.save(update_fields=["is_occupied", "status_updated_at"])
 
     stat, _ = SpotHourStat.objects.get_or_create(
         spot=spot, date=now.date(), hour=now.hour,
@@ -276,7 +270,6 @@ def page_not_found(request, exception):
     return HttpResponseNotFound("<h1>Страница не найдена</h1>") #обработчик 404
 
 @require_POST
-@sensitive_variables("data", "password")
 def login(request):
     try:
         data = json.loads(request.body)
@@ -293,11 +286,6 @@ def login(request):
         return JsonResponse({"error": "Некорректные данные"}, status=400)
 
     email = email.strip().lower()
-    if not email or len(email) > 254:
-        return JsonResponse({"error": "Неверная почта или пароль"}, status=401)
-    blocked = rate_limit("login_account", f"api:{email}")
-    if blocked is not None:
-        return blocked
 
     user_model = get_user_model()
     user = user_model.objects.filter(email__iexact=email).first()
@@ -430,6 +418,8 @@ def owner_detail(request):
     return JsonResponse(owner_payload(profile))
 
 
+MAX_OWNER_FILE_SIZE = 10 * 1024 * 1024
+
 OWNER_FILE_EXTENSIONS = {
     ".pdf", ".jpg", ".jpeg", ".png", ".heic", ".webp"
 }
@@ -441,7 +431,7 @@ def validate_owner_file(uploaded_file):
     if extension not in OWNER_FILE_EXTENSIONS:
         return "Недопустимый формат файла"
 
-    if uploaded_file.size > settings.MESTO_MAX_DOCUMENT_SIZE:
+    if uploaded_file.size > MAX_OWNER_FILE_SIZE:
         return "Размер файла не должен превышать 10 МБ"
 
     header = uploaded_file.read(16)
@@ -470,11 +460,15 @@ def validate_owner_file(uploaded_file):
 
 
 @require_POST
-@sensitive_variables()
 @transaction.atomic
 def owner_document_upload(request):
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Войдите в аккаунт"}, status=401)
+
+    profile = profile_of(request.user)
+
+    if not profile.is_owner:
+        return JsonResponse({"error": "Сначала включите режим владельца"}, status=400)
 
     kind = request.POST.get("kind")
     uploaded_file = request.FILES.get("file")
@@ -490,25 +484,37 @@ def owner_document_upload(request):
     if error:
         return JsonResponse({"error": error}, status=400)
 
-    try:
-        ciphertext = encrypt_document(uploaded_file.read())
-    except IdentityUnavailable:
-        return JsonResponse({"error": "Хранилище документов недоступно"}, status=503)
+    old_document = OwnerDocument.objects.filter(
+        user=request.user,
+        kind=kind
+    ).first()
 
-    profiles = UserProfile.objects.filter(user=request.user, is_owner=True)
-    if not profiles.update(owner_status="draft", owner_submitted_at=None, reject_reason=""):
-        return JsonResponse({"error": "Сначала включите режим владельца"}, status=400)
-    old_path = OwnerDocument.objects.filter(user=request.user, kind=kind).values_list("file", flat=True).first()
-    document, _ = OwnerDocument.objects.update_or_create(
-        user=request.user, kind=kind, defaults={
-            "file": "",
-            "name": os.path.basename(uploaded_file.name.replace("\\", "/"))[:255],
-            "size": uploaded_file.size,
-            "uploaded_at": timezone.now(),
-        },
+    old_file_name = old_document.file.name if old_document else None
+
+    if old_document:
+        old_document.delete()
+
+    document = OwnerDocument.objects.create(
+        user=request.user,
+        kind=kind,
+        file=uploaded_file,
+        name=os.path.basename(uploaded_file.name.replace("\\", "/"))[:255],
+        size=uploaded_file.size,
     )
-    OwnerDocumentContent.objects.update_or_create(document=document, defaults={"ciphertext": ciphertext})
-    queue_legacy_file(old_path)
+
+    if old_file_name:
+        transaction.on_commit(
+            lambda: default_storage.delete(old_file_name)
+        )
+
+    profile.owner_status = "draft"
+    profile.owner_submitted_at = None
+    profile.reject_reason = ""
+    profile.save(update_fields=[
+        "owner_status",
+        "owner_submitted_at",
+        "reject_reason",
+    ])
 
     return JsonResponse({
         "id": document.id,
@@ -524,14 +530,30 @@ def owner_document_delete(request, document_id):
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Войдите в аккаунт"}, status=401)
 
-    if document_id > 2**63 - 1:
-        return HttpResponseNotFound()
-    profiles = UserProfile.objects.filter(user=request.user)
-    profiles.update(owner_status=F("owner_status"))
-    document = get_object_or_404(OwnerDocument, pk=document_id, user=request.user)
+    document = get_object_or_404(
+        OwnerDocument,
+    RentalBooking,
+        pk=document_id,
+        user=request.user
+    )
+
+    file_name = document.file.name
     document.delete()
-    profiles.filter(owner_status__in=("pending", "verified", "rejected")).update(
-        owner_status="draft", owner_submitted_at=None, reject_reason="",
+
+    profile = profile_of(request.user)
+
+    if profile.owner_status in ("pending", "verified", "rejected"):
+        profile.owner_status = "draft"
+        profile.owner_submitted_at = None
+        profile.reject_reason = ""
+        profile.save(update_fields=[
+            "owner_status",
+            "owner_submitted_at",
+            "reject_reason",
+        ])
+
+    transaction.on_commit(
+        lambda: default_storage.delete(file_name)
     )
 
     return HttpResponse(status=204)
@@ -543,21 +565,17 @@ def owner_submit(request):
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Войдите в аккаунт"}, status=401)
 
-    profiles = UserProfile.objects.filter(user=request.user, is_owner=True)
-    if not profiles.update(owner_status=F("owner_status")):
+    profile = profile_of(request.user)
+
+    if not profile.is_owner:
         return JsonResponse({"error": "Сначала включите режим владельца"}, status=400)
-    profile = profiles.get()
 
     if not profile.place.strip():
         return JsonResponse({"error": "Укажите описание парковочного места"}, status=400)
 
-    documents = request.user.owner_documents.all()
-    cutoff = retention_cutoff()
-    if cutoff is not None:
-        documents = documents.filter(uploaded_at__gt=cutoff)
-    if settings.MESTO_PILOT:
-        documents = documents.filter(ownerdocumentcontent__isnull=False)
-    document_kinds = set(documents.values_list("kind", flat=True))
+    document_kinds = set(
+        request.user.owner_documents.values_list("kind", flat=True)
+    )
 
     if not {"title", "tp"}.issubset(document_kinds):
         return JsonResponse(
@@ -581,37 +599,24 @@ def owner_submit(request):
 
 @staff_member_required
 @require_GET
-@sensitive_variables()
 def owner_document_file(request, document_id):
     if not request.user.has_perm("main.view_ownerdocument"):
         return HttpResponseForbidden("Нет доступа к документам владельцев")
 
-    if document_id > 2**63 - 1:
-        return HttpResponseNotFound()
-    documents = OwnerDocument.objects.all()
-    cutoff = retention_cutoff()
-    if cutoff is not None:
-        documents = documents.filter(uploaded_at__gt=cutoff)
-    document = get_object_or_404(documents, pk=document_id)
-    ciphertext = OwnerDocumentContent.objects.filter(document=document).values_list("ciphertext", flat=True).first()
+    document = get_object_or_404(OwnerDocument, pk=document_id)
+
+    if not document.file:
+        return HttpResponseNotFound("Файл не найден")
 
     try:
-        if ciphertext is not None:
-            file = BytesIO(decrypt_document(ciphertext))
-        elif document.file and not settings.MESTO_PILOT:
-            file = document.file.open("rb")
-        else:
-            return HttpResponseNotFound("Файл не найден")
-    except IdentityUnavailable:
-        return HttpResponse("Хранилище документов недоступно", status=503)
+        file = document.file.open("rb")
     except (FileNotFoundError, OSError):
         return HttpResponseNotFound("Файл не найден")
 
     response = FileResponse(
         file,
-        as_attachment=True,
+        as_attachment=False,
         filename=document.name,
-        content_type="application/octet-stream",
     )
     response["X-Content-Type-Options"] = "nosniff"
     response["Cache-Control"] = "private, no-store"
@@ -636,8 +641,6 @@ def signature_png(signature):
 @require_POST
 def contract_copy(request):
     """Сохранить и отправить копию договора по подтверждённой брони арендатора."""
-    if settings.MESTO_PILOT and not settings.MESTO_PILOT_EMAIL:
-        return HttpResponseNotFound()
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Войдите в аккаунт"}, status=401)
     try:

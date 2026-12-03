@@ -161,7 +161,7 @@ class UserProfileAdmin(admin.ModelAdmin):
         return format_html_join(
             "",
             '<div><b>{}</b>: <a href="{}" target="_blank" '
-            'rel="noopener noreferrer">Скачать</a></div>',
+            'rel="noopener noreferrer">Просмотреть</a></div>',
             (
                 (
                     document.get_kind_display(),
@@ -188,11 +188,11 @@ class OwnerDocumentAdmin(admin.ModelAdmin):
 
     @admin.display(description="Файл")
     def file_link(self, obj):
-        if not obj or not obj.pk:
+        if not obj or not obj.pk or not obj.file:
             return "Файл отсутствует"
 
         return format_html(
-            '<a href="{}" target="_blank" rel="noopener noreferrer">Скачать документ</a>',
+            '<a href="{}" target="_blank" rel="noopener noreferrer">Просмотреть документ</a>',
             reverse("owner_document_file", args=[obj.pk]),
         )
 

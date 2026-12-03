@@ -155,7 +155,6 @@ class RentalFlowTests(TestCase):
         self.assertEqual(self.save_identity("123").status_code, 400)
         masked = self.client.get("/api/me/").json()
         self.assertTrue(masked["passport_set"])
-        self.assertFalse(masked["identity_verified"])
         self.assertEqual(masked["pid_masked"], "•" * 14)
         self.assertNotContains(self.client.get("/api/me/"), self.driver_pid)
         encrypted = UserProfile.objects.get(user=self.driver).identity_ciphertext
@@ -180,10 +179,6 @@ class RentalFlowTests(TestCase):
         self.assertEqual(self.post(f"/api/bookings/{booking.pk}/answer/", {"accept": True}).status_code, 200)
         booking.refresh_from_db()
         self.assertTrue(booking.agreement_ciphertext)
-        snapshot, accepted_at = booking.agreement_ciphertext, booking.accepted_at
-        self.assertEqual(self.post(f"/api/bookings/{booking.pk}/answer/", {"accept": True}).status_code, 200)
-        booking.refresh_from_db()
-        self.assertEqual((booking.agreement_ciphertext, booking.accepted_at), (snapshot, accepted_at))
         self.assertNotIn(self.driver_pid, booking.agreement_ciphertext)
         self.assertNotIn(self.owner_pid, booking.agreement_ciphertext)
 

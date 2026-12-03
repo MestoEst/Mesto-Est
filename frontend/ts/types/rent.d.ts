@@ -7,7 +7,6 @@ interface MestoBooking {
   qty?: number;
   createdAt?: string;
   acceptedAt?: string;
-  agreementAvailable?: boolean;
   sig?: string;
   id: string;
   listing: string;
@@ -144,7 +143,6 @@ interface MestoBookingResponse {
   status: MestoBooking['status'];
   created_at?: string;
   accepted_at?: string;
-  agreement_available?: boolean;
   signature?: string;
 }
 interface MestoBookingsResponse {

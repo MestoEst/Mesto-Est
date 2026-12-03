@@ -18,7 +18,7 @@ function accountView() {
     return '<h1 class="h1">Аккаунт</h1>' +
         '<section class="card" style="display:flex;gap:14px;align-items:center"><div class="avatar">' + esc(u.name.charAt(0).toUpperCase()) + '</div><div style="flex:1;min-width:0"><div class="lbl" style="font-size:18px">' + fullName(u) + '</div><div class="muted sm">' + esc(u.phone) + ' · ' + esc(u.email) + '</div></div><button type="button" class="chip"' + A('logout') + '>Выйти</button></section>' +
         (state.gate ? '<div class="card" style="background:var(--lime-tint);border-color:transparent"><b>' + esc(state.gate) + '</b></div>' : '') +
-        (u.pid ? '<div class="note" style="margin-top:0">' + (live('bookings') ? 'Идентификационный номер сохранён. Личность не проверена.' : 'Личность указана: ИН ' + esc(maskId(u.pid)) + ', паспорт ' + esc(u.passport)) + '</div>' : AUTH.passportCard()) +
+        (u.pid ? '<div class="note" style="margin-top:0">' + (live('bookings') ? 'Идентификационный номер сохранён' : 'Личность указана: ИН ' + esc(maskId(u.pid)) + ', паспорт ' + esc(u.passport)) + '</div>' : AUTH.passportCard()) +
         ownCall('card', '', 'account') +
         '<div class="two" style="margin-bottom:12px"><div class="tile"><b>' + state.helped + '</b><span class="muted sm">отметок вы сделали</span></div><div class="tile"><b>' + state.mine.length + '</b><span class="muted sm">мест вы сдаёте</span></div></div>' +
         bonus + '<section class="card"><div class="lbl" style="margin-bottom:8px">Мои брони</div>' + (state.bookings.length ? state.bookings.map(function (b) {
@@ -31,8 +31,6 @@ function accountView() {
         return '<div style="padding:9px 0;border-top:1px solid var(--line)"><b>' + esc(lname(l)) + '</b><div class="muted sm" style="margin-bottom:8px">' + esc(b.when) + ', ' + esc(b.qtyText) + ' · ' + (b.total ? money(b.total) : 'бесплатно') + '</div><div class="two"><button type="button" class="cta" style="min-height:46px;font-size:15px"' + A('ans', 'ok:' + b.id) + '>Подтвердить</button><button type="button" class="cta ghost" style="min-height:46px;font-size:15px"' + A('ans', 'no:' + b.id) + '>Отказать</button></div></div>';
     }).join('') : '<p class="muted sm">Новых запросов нет.</p>') + '</section>' +
         (confirmedIncoming.length ? '<section class="card"><div class="lbl">Подтверждённые заявки</div>' +
-            confirmedIncoming.map(b => '<p>' + esc(b.when) + ' · ' + (b.agreementAvailable === false ?
-                'Договор не был сформирован при подтверждении' :
-                '<a href="/bookings/' + encodeURIComponent(b.id) + '/agreement/">Договор № ' + esc(b.id) + '</a>') + '</p>').join('') + '</section>' : '') + docs;
+            confirmedIncoming.map(b => '<p>' + esc(b.when) + ' · <a href="/bookings/' + encodeURIComponent(b.id) + '/agreement/">Договор № ' + esc(b.id) + '</a></p>').join('') + '</section>' : '') + docs;
 }
 VIEWS.account = accountView;

@@ -175,8 +175,7 @@ function agreementHtml(b) {
         return '<p class="muted">Договор недоступен.</p>';
     if (live('bookings')) {
         return '<div class="l-title">Договор № ' + esc(b.id) + '</div>' +
-            (b.agreementAvailable === false ? '<p>Договор не был сформирован при подтверждении.</p>' :
-                '<p><a href="/bookings/' + encodeURIComponent(b.id) + '/agreement/">Открыть заполненный договор</a></p>') +
+            '<p><a href="/bookings/' + encodeURIComponent(b.id) + '/agreement/">Открыть заполненный договор</a></p>' +
             (live('contracts') ? '<button type="button" class="chip"' + A('email-contract', b.id) + '>Отправить сведения о брони на мою почту</button>' : '') +
             '<button type="button" class="cta" style="margin-top:12px"' + A('close') + '>Закрыть</button>';
     }

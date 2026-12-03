@@ -114,7 +114,7 @@ class OwnerDocument(models.Model):
         related_name="owner_documents",
     )
     kind = models.CharField(max_length=10, choices=DOCUMENT_TYPES)
-    file = models.FileField(upload_to="owner_documents/%Y/%m/", blank=True)
+    file = models.FileField(upload_to="owner_documents/%Y/%m/")
     name = models.CharField(max_length=255)
     size = models.PositiveIntegerField()
     uploaded_at = models.DateTimeField(default=timezone.now)
@@ -129,21 +129,6 @@ class OwnerDocument(models.Model):
 
     def __str__(self):
         return f"{self.user.email} — {self.get_kind_display()}"
-
-
-class OwnerDocumentContent(models.Model):
-    document = models.OneToOneField(OwnerDocument, on_delete=models.CASCADE, primary_key=True)
-    ciphertext = models.BinaryField()
-
-
-class LegacyOwnerDocumentFile(models.Model):
-    path = models.CharField(max_length=100, primary_key=True)
-
-
-class RateLimitWindow(models.Model):
-    key = models.CharField(max_length=64, primary_key=True)
-    count = models.PositiveIntegerField(default=0)
-    expires_at = models.DateTimeField(db_index=True)
 
 
 class ContractCopy(models.Model):
