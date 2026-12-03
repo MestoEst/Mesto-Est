@@ -10,3 +10,4 @@ node_modules/
 before-*.sqlite3
 *.geojson.before-*
 owner_documents/
+staticfiles/

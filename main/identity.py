@@ -18,8 +18,8 @@ class IdentityUnavailable(Exception):
     pass
 
 
-def cipher():
-    keys = [key.strip() for key in os.environ.get("MESTO_IDENTITY_KEYS", "").split(",") if key.strip()]
+def cipher(keyring="MESTO_IDENTITY_KEYS"):
+    keys = [key.strip() for key in os.environ.get(keyring, "").split(",") if key.strip()]
     try:
         if not keys:
             raise ValueError
@@ -44,6 +44,7 @@ def identity_status(profile):
     saved = bool(profile and profile.identity_ciphertext)
     return {
         "passport_set": saved,
+        "identity_verified": False,
         "pid_masked": "•" * 14 if saved else None,
         "passport_masked": None,
     }
