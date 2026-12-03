@@ -76,7 +76,11 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
   });
   await page.goto(process.env.SPOT_TEST_URL+'/offer?map=flat');
   await page.waitForFunction(id => offer.spotId === id, ownerSpot);
-  await page.locator('[data-a="tab"][data-v="map"]').click();await page.evaluate(()=>{MAP.map().setZoom(18);});
+  await page.locator('[data-a="tab"][data-v="map"]').click();await page.waitForFunction(()=>MAP.map() && zone(state.sel)?.c);
+  await page.evaluate(()=>{
+    const [lng, lat] = zone(state.sel).c;
+    MAP.map().setView([lat,lng],18,{animate:false});
+  });
   await page.waitForFunction(()=>document.querySelectorAll('.sp-zone').length>0);await page.screenshot({path:'work/browser/zone-labels.png'});
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:'work/browser/mobile.png'});
   // Initial API error shows explicit retry; no stale localStorage or generated fallback.
