@@ -17,7 +17,8 @@
   function mapBooking(j: MestoBookingResponse | null): MestoBooking {
     if(!j) throw new Error('Сервер не вернул бронирование');
     return {id:String(j.id), listing:String(j.listing), fmt:j.fmt, qty:j.qty, qtyText:j.qty_text,
-      when:j.when_text, total:price(j.total) || 0, status:j.status, createdAt:j.created_at || '', acceptedAt:j.accepted_at || '', sig:j.signature || undefined};
+      when:j.when_text, total:price(j.total) || 0, status:j.status, createdAt:j.created_at || '', acceptedAt:j.accepted_at || '',
+      agreementAvailable:j.agreement_available, sig:j.signature || undefined};
   }
 
   let listingRevision = 0, bookingRevision = 0;

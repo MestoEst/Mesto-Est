@@ -10,23 +10,82 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+from base64 import urlsafe_b64decode
 from pathlib import Path
 import os
+
+from cryptography.fernet import Fernet
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
+def env_list(name):
+    return [value.strip() for value in os.environ.get(name, "").split(",") if value.strip()]
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-e#w(4m+&%845u3js8bgj@p^drl5b47f!8$0ap%i9_u-sdj(1m6'
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+def required(name):
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise ImproperlyConfigured(f"{name} must be set for the pilot")
+    return value
 
-ALLOWED_HOSTS = ['127.0.0.1', 'localhost', '[::1]']
+
+MESTO_PILOT = os.environ.get("MESTO_PILOT") == "1"
+DEBUG = not MESTO_PILOT
+SECRET_KEY = required("MESTO_SECRET_KEY") if MESTO_PILOT else "django-insecure-mesto-local-development"
+ALLOWED_HOSTS = env_list("MESTO_ALLOWED_HOSTS") or ["127.0.0.1", "localhost", "[::1]"]
+MESTO_TRUST_PROXY = MESTO_PILOT and os.environ.get("MESTO_TRUST_PROXY") == "1"
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https") if MESTO_TRUST_PROXY else None
+SECURE_SSL_REDIRECT = MESTO_PILOT
+SESSION_COOKIE_SECURE = MESTO_PILOT
+CSRF_COOKIE_SECURE = MESTO_PILOT
+SECURE_HSTS_SECONDS = 3600 if MESTO_PILOT else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = MESTO_PILOT
+X_FRAME_OPTIONS = "DENY"
+
+MESTO_DOCUMENT_RETENTION_DAYS = int(os.environ.get("MESTO_DOCUMENT_RETENTION_DAYS", "0"))
+if MESTO_DOCUMENT_RETENTION_DAYS < 0:
+    raise ImproperlyConfigured("MESTO_DOCUMENT_RETENTION_DAYS cannot be negative")
+MESTO_MAX_DOCUMENT_SIZE = 10 * 1024 * 1024
+MESTO_MAX_DOCUMENT_REQUEST_SIZE = MESTO_MAX_DOCUMENT_SIZE + 64 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = MESTO_MAX_DOCUMENT_REQUEST_SIZE
+DATA_UPLOAD_MAX_NUMBER_FILES = 1
+MEDIA_ROOT = Path(os.environ.get("MESTO_LEGACY_MEDIA_ROOT", BASE_DIR))
+
+# Each tuple contains the count and window in seconds.
+MESTO_RATE_LIMITS = {
+    "login_ip": (30, 600),
+    "login_account": (10, 600),
+    "document": (10, 3600),
+    "map_mark": (30, 60),
+}
+
+if MESTO_PILOT:
+    if len(SECRET_KEY) < 50 or SECRET_KEY.startswith("django-insecure-") or len(set(SECRET_KEY)) < 5:
+        raise ImproperlyConfigured("MESTO_SECRET_KEY must be an independent random secret")
+    required("MESTO_ALLOWED_HOSTS")
+    if any(host.startswith((".", "*")) for host in ALLOWED_HOSTS):
+        raise ImproperlyConfigured("List exact pilot hostnames in MESTO_ALLOWED_HOSTS")
+    keyrings = []
+    for name in ("MESTO_IDENTITY_KEYS", "MESTO_DOCUMENT_KEYS"):
+        required(name)
+        keys = env_list(name)
+        try:
+            if not keys:
+                raise ValueError
+            for key in keys:
+                Fernet(key)
+            keyrings.append({urlsafe_b64decode(key) for key in keys})
+        except ValueError:
+            raise ImproperlyConfigured(f"{name} must contain valid Fernet keys") from None
+    if keyrings[0] & keyrings[1]:
+        raise ImproperlyConfigured("Use separate identity and document keys")
+    if MESTO_DOCUMENT_RETENTION_DAYS <= 0:
+        raise ImproperlyConfigured("Set the agreed MESTO_DOCUMENT_RETENTION_DAYS for the pilot")
+    if not Path(required("MESTO_DB_PATH")).is_absolute():
+        raise ImproperlyConfigured("MESTO_DB_PATH must be absolute for the pilot")
 
 
 # Application definition
@@ -43,10 +102,12 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'main.limits.DocumentRequestSizeMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'main.limits.RequestRateLimitMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 
@@ -79,6 +140,7 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': os.environ.get('MESTO_DB_PATH', BASE_DIR / 'db.sqlite3'),
+        'OPTIONS': {'timeout': 15, 'init_command': 'PRAGMA secure_delete=ON'},
     }
 }
 
@@ -118,6 +180,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = '/static/'
+STATIC_ROOT = Path(os.environ.get("MESTO_STATIC_ROOT", BASE_DIR / "staticfiles"))
 
 STATICFILES_DIRS = [BASE_DIR / 'static']
 
@@ -133,11 +196,21 @@ SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 # Чтобы слать по-настоящему, задайте переменные окружения (значения подставьте свои, в репозиторий их не кладём):
 #   MESTO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
 #   MESTO_EMAIL_HOST, MESTO_EMAIL_PORT, MESTO_EMAIL_USER, MESTO_EMAIL_PASSWORD, MESTO_EMAIL_FROM
+MESTO_PILOT_EMAIL = MESTO_PILOT and os.environ.get("MESTO_PILOT_EMAIL") == "1"
 EMAIL_BACKEND = os.environ.get('MESTO_EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
+if MESTO_PILOT:
+    EMAIL_BACKEND = 'django.core.mail.backends.dummy.EmailBackend'
+    if MESTO_PILOT_EMAIL:
+        EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+        for name in ("MESTO_EMAIL_HOST", "MESTO_EMAIL_USER", "MESTO_EMAIL_PASSWORD", "MESTO_EMAIL_FROM"):
+            required(name)
 EMAIL_HOST = os.environ.get('MESTO_EMAIL_HOST', 'localhost')
 EMAIL_PORT = int(os.environ.get('MESTO_EMAIL_PORT', '587'))
 EMAIL_HOST_USER = os.environ.get('MESTO_EMAIL_USER', '')
 EMAIL_HOST_PASSWORD = os.environ.get('MESTO_EMAIL_PASSWORD', '')
 EMAIL_USE_TLS = os.environ.get('MESTO_EMAIL_TLS', '1') == '1'
+EMAIL_TIMEOUT = 10
+if MESTO_PILOT_EMAIL and not EMAIL_USE_TLS:
+    raise ImproperlyConfigured("SMTP TLS is required for the pilot")
 DEFAULT_FROM_EMAIL = os.environ.get('MESTO_EMAIL_FROM', 'Место есть <noreply@mestoest.local>')
 
