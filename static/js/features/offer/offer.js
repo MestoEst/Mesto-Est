@@ -4,6 +4,7 @@
 /* формат аренды выбирается один: бесплатно, почасово, посуточно или помесячно */
 var LIMITS = { hour: [1, 25] }; /* лимит цены, белорусских рублей (BYN, на экране «Br»): час от 1 до 25. Диапазон задаёт платформа */
 var PRICE_KEYS = { hour: 'hp', day: 'dp', month: 'mp' };
+var publishingUser = null;
 var PUB_DOCS = ['terms', 'offer', 'privacy'];
 var offer = (function () { var z = zone(defSel()) || { street: '', id: '' }; return { street: z.street, zone: z.id, spotId: null, spot: 1, from: null, to: null, cm: { y: today0.getFullYear(), m: today0.getMonth() }, allDay: true, t1: '09:00', t2: '18:00', fmt: 'hour', hp: '3', dp: '15', mp: '180', ev: false, own: false }; })();
 function selectOfferBay(z, id) {
@@ -21,7 +22,8 @@ function ownBay() {
     const o = state.user && state.user.owner;
     if (!o || !o.on || o.parking === 'other')
         return null;
-    var st = street(o.parking), num = String(o.place).trim(), hit = null;
+    var st = street(o.parking), num = String(o.place).trim();
+    var matches = [];
     if (!st || !/^\d+$/.test(num))
         return null;
     st.zones.forEach(function (zid) {
@@ -31,11 +33,11 @@ function ownBay() {
         z.bays.forEach(function (b) {
             if (Number(b.num) !== Number(num))
                 return;
-            if (!hit || b.id === o.spotId)
-                hit = { z: z, b: b }; /* если номер встречается в нескольких зонах улицы, берём выбранное на карте */
+            matches.push({ z: z, b: b });
         });
     });
-    return hit;
+    return matches.find(m => m.b.id === o.spotId) ||
+        (matches.length === 1 || !live('listings') ? matches[0] || null : null);
 }
 function syncOfferBay() {
     var m = ownBay();
@@ -129,7 +131,7 @@ function offerView() {
         '<div class="field"><div class="lbl">3. Как сдаёте <span class="muted sm" style="font-weight:400">(выберите один вариант)</span></div><div class="chips wrap" role="radiogroup" aria-label="Формат аренды">' + fmt('hour', 'Почасово') + fmt('day', 'Посуточно') + fmt('month', 'Помесячно') + fmt('free', 'Бесплатно') + '</div>' + pf + '</div>' +
         '<div class="field" style="margin-bottom:0"><div class="lbl">4. Детали</div><label class="opt"><input type="checkbox" class="sw" id="of-ev"' + (o.ev ? ' checked' : '') + '><span>Есть зарядка для электромобиля</span></label><p class="hint" style="margin-top:0">Номер, улица и зона видны всем в объявлении: так гость точно знает, куда ехать.</p></div></section>' +
         '<div class="lbl" style="margin:4px 4px 8px">Так увидят ваше место</div><div id="prev">' + previewHtml() + '</div>' +
-        '<section class="card"><div class="lbl" style="margin-bottom:10px">Как оформляется сделка</div><ol class="steps"><li>Гость отправляет запрос и принимает условия.</li><li>Вы подтверждаете запрос в приложении.</li><li>Договор формируется сам из данных обеих сторон и принимается онлайн. Бумаги не нужны.</li></ol></section>' +
+        '<section class="card"><div class="lbl" style="margin-bottom:10px">Как оформляется сделка</div><ol class="steps"><li>Гость отправляет запрос и принимает условия.</li><li>Вы подтверждаете запрос в приложении.</li><li>' + (live('listings') ? 'Бронь появится в аккаунте водителя.' : 'Договор формируется сам из данных обеих сторон и принимается онлайн. Бумаги не нужны.') + '</li></ol></section>' +
         ownCall('gate', '') +
         consentHtml('publish', PUB_DOCS) +
         '<button type="button" class="cta" style="margin-top:6px"' + A('publish') + '>Опубликовать</button>';
@@ -176,7 +178,9 @@ act('publish', function () {
         AUTH.needAccount('Чтобы сдать место, войдите в аккаунт');
         return;
     }
-    if (!state.user.pid) {
+    if (publishingUser === state.user)
+        return;
+    if (!live('listings') && !state.user.pid) {
         AUTH.needPassport('Чтобы сдавать место, добавьте паспортные данные: они нужны для договора');
         return;
     }
@@ -185,13 +189,17 @@ act('publish', function () {
         ownCall('go');
         return;
     }
-    if (!ownCall('canPublish', true)) {
+    if (live('listings') ? state.user.owner?.status !== 'verified' : !ownCall('canPublish', true)) {
         toast('Сначала подтвердите, что вы владелец места');
         ownCall('go');
         return;
     }
     if (!offer.from) {
         toast('Выберите даты, когда место свободно');
+        return;
+    }
+    if (live('listings') && offer.fmt !== 'hour' && !offer.allDay) {
+        toast('Для этого тарифа выберите весь день');
         return;
     }
     var pe = priceErr();
@@ -223,15 +231,25 @@ act('publish', function () {
         if (pv[k])
             l[k] = pv[k];
     }
-    state.mine.unshift(l);
-    emit('publish', { listing: l, offer: { spotId: offer.spotId, zone: offer.zone, street: offer.street, spot: offer.spot, from: offer.from, to: offer.to, allDay: offer.allDay, t1: offer.t1, t2: offer.t2, free: offer.fmt === 'free', hour: offer.fmt === 'hour', day: offer.fmt === 'day', month: offer.fmt === 'month', hp: offer.hp, dp: offer.dp, mp: offer.mp, ev: offer.ev, num: String(offer.spot) } });
-    consentReset('publish');
-    offer.own = false;
-    offer.from = null;
-    offer.to = null;
-    state.tab = 'rent';
-    render(true);
-    toast('Место опубликовано');
+    function finish(ok) {
+        publishingUser = null;
+        if (!ok)
+            return;
+        consentReset('publish');
+        offer.own = false;
+        offer.from = null;
+        offer.to = null;
+        state.tab = 'rent';
+        render(true);
+        toast('Место опубликовано');
+    }
+    if (live('listings'))
+        publishingUser = state.user;
+    else
+        state.mine.unshift(l);
+    emit('publish', { listing: l, offer: { spotId: offer.spotId, zone: offer.zone, street: offer.street, spot: offer.spot, from: offer.from, to: offer.to, allDay: offer.allDay, t1: offer.t1, t2: offer.t2, free: offer.fmt === 'free', hour: offer.fmt === 'hour', day: offer.fmt === 'day', month: offer.fmt === 'month', hp: offer.hp, dp: offer.dp, mp: offer.mp, ev: offer.ev, num: String(offer.spot) }, done: finish });
+    if (!live('listings'))
+        finish(true);
 });
 onChange('of-st', function (el) { var st = street(el.value); if (!st)
     return; offer.street = st.id; selectOfferBay(zone(st.zones[0]), null); render(); });

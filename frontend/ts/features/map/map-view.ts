@@ -153,6 +153,7 @@ act('mark', function(v){
   const nw = realNow(), z = zone(state.sel);
   if(!z || SPOT_DATA.status !== 'ready' || state.mapFc || !canMark(z)) return;
   const index = z.bays.findIndex(b => b.id === state.spot), k = index < 0 ? null : index;
+  if(API.on('auth') && !state.user){ toast('Войдите в аккаунт, чтобы оставить отметку'); return; }
   const base: MestoMarkBase = {zone:z.id, kind:v, hour:nw.hour, day:nw.day, time:nw.time};
   const m: MestoMark = k === null ? base : {...base, sp:true, spotId:SPOTS.id(z,k), spot:z.bays[k].num, prevBusy:SPOTS.confirmedFree(z,k) === null ? null : !SPOTS.confirmedFree(z,k)};
   var award = (typeof BONUS !== 'undefined') ? BONUS.award(m, k) : null;

@@ -99,7 +99,7 @@ test('Бесплатная публикация с выбранным време
 test('Серверная бронь сохраняет подпись локального запроса', async () => {
   const h = setup({ api: { bookings: true }, respond: () => responseBooking() }); h.login(); const event = booking(h);
   h.fire('book', event); await flush(); assert.equal(h.c.state.bookings[0].id, '8'); assert.equal(h.c.state.bookings[0].sig, event.signature);
-  assert.deepEqual(JSON.parse(h.requests[0].body), { listing: '9', fmt: 'hour', qty: 2, date: '2026-12-01', time: '19:00', accepted_terms: true });
+  assert.deepEqual(JSON.parse(h.requests[0].body), { listing: '9', fmt: 'hour', qty: 2, date: '2026-12-01', time: '19:00', accepted_terms: true, signature: event.signature });
 });
 for (const result of [null, { httpStatus: 400, message: 'Недоступно' }]) test('Сбой бронирования откатывает временную бронь: ' + JSON.stringify(result), async () => {
   const h = setup({ api: { bookings: true }, respond: () => result }); h.login(); h.fire('book', booking(h)); await flush();

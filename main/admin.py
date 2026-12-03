@@ -126,6 +126,7 @@ class UserProfileAdmin(admin.ModelAdmin):
         "patronymic",
         "phone",
         "owner_documents_display",
+        "owner_spot",
     )
 
     fieldsets = (
@@ -139,6 +140,7 @@ class UserProfileAdmin(admin.ModelAdmin):
                 "parking",
                 "addr",
                 "place",
+                "owner_spot",
                 "owner_submitted_at",
                 "reject_reason",
                 "owner_documents_display",
@@ -174,6 +176,7 @@ class OwnerDocumentAdmin(admin.ModelAdmin):
     list_display = ("user", "kind", "name", "size", "uploaded_at")
     list_filter = ("kind", "uploaded_at")
     search_fields = ("user__email", "name")
+    exclude = ("file",)
     readonly_fields = (
         "user",
         "kind",

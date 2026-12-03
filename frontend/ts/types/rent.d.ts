@@ -19,6 +19,8 @@ interface MestoBooking {
 interface MestoListing {
   verified?: boolean;
   spotNum?: string;
+  dateFrom?: string;
+  timeFrom?: string | null;
   spotId?: MestoSpotId;
   bay?: number;
   num?: number;
@@ -92,7 +94,7 @@ interface MestoPublishOffer {
   ev: boolean;
   num: string;
 }
-interface MestoPublishEvent { listing: MestoListing; offer: MestoPublishOffer; }
+interface MestoPublishEvent { listing: MestoListing; offer: MestoPublishOffer; done?: (ok: boolean) => void; }
 interface MestoBookEvent {
   booking: MestoBooking;
   fmt: MestoRentalFormat;
@@ -101,6 +103,7 @@ interface MestoBookEvent {
   time: string;
   signature: string;
   mailTo: string[];
+  done?: (ok: boolean) => void;
 }
 interface MestoAnswerEvent { id: string; ok: boolean; }
 
@@ -109,6 +112,10 @@ interface MestoListingResponse {
   id: string | number;
   title: string;
   spot_id?: string;
+  place_no?: number;
+  street?: string;
+  date_from?: string;
+  time_from?: string | null;
   zone: string;
   owner?: string;
   rating?: string;
@@ -136,6 +143,7 @@ interface MestoBookingResponse {
   status: MestoBooking['status'];
   created_at?: string;
   accepted_at?: string;
+  signature?: string;
 }
 interface MestoBookingsResponse {
   mine?: MestoBookingResponse[];
