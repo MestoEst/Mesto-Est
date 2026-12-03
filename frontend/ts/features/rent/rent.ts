@@ -129,6 +129,8 @@ function agreementHtml(b: MestoBooking | undefined): string{
     '<p><b>Принят в приложении.</b> Пользователь: '+esc(b.createdAt)+'. Владелец: '+esc(b.acceptedAt||'ожидается')+'.</p>' +
     (b.sig ? '<p><b>Подпись пользователя.</b></p><img class="sigimg" alt="Подпись пользователя" src="'+esc(b.sig)+'">' : '') +
     '</div>' +
+    (live('bookings') && live('contracts') && b.status === 'confirmed'
+      ? '<button type="button" class="chip" style="margin-top:12px"'+A('email-contract',b.id)+'>Отправить копию на мою почту</button>' : '') +
     '<button type="button" class="cta" style="margin-top:12px"'+A('close')+'>Закрыть</button>';
 }
 
@@ -181,3 +183,11 @@ act('ans', function(v){
 act('agree', function(v){ openModal(agreementHtml(state.bookings.filter(function(x){ return x.id === v; })[0])); });
 onInput('bk-d', function(val){ if(!bk) return; bk.date = val; });
 onInput('bk-t', function(val){ if(!bk) return; bk.time = val; });
+act('email-contract', function(v){
+  const user = state.user;
+  if(!user || !live('bookings') || !live('contracts')
+      || !state.bookings.some(b => b.id === v && b.status === 'confirmed')) return;
+  API.post<MestoContractResponse>('/api/contracts/', {booking_ref:v}).then(reply => {
+    if(state.user === user) toast(reply?.emailed ? 'Копия договора отправлена на вашу почту' : 'Копия сохранена. Отправка на почту недоступна');
+  }).catch((error: unknown) => { if(state.user === user) API.say(error); });
+});

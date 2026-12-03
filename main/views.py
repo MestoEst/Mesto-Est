@@ -4,13 +4,12 @@ import json
 import logging
 import os
 from datetime import timedelta
-from decimal import Decimal, InvalidOperation
 
 from django.db.models import F, Sum
-from django.http import JsonResponse, HttpResponseNotFound, HttpResponse, FileResponse
+from django.http import JsonResponse, HttpResponseForbidden, HttpResponseNotFound, HttpResponse, FileResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
-from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from django.template.loader import render_to_string
 from django.contrib.auth import get_user_model, authenticate
@@ -31,6 +30,7 @@ from .models import (
     ParkingZone,
     ContractCopy,
     OwnerDocument,
+    RentalBooking,
 )
 
 from .spot_identity import DATASET
@@ -222,11 +222,13 @@ def spots_geojson(request):
     return JsonResponse({"type":"FeatureCollection", "dataset":DATASET,"zones":zones,"features":features})
 
 
-@csrf_exempt
 @require_POST
 @transaction.atomic
 def set_status(request, code):
     """Принять статус места (занято/свободно) и записать в историю."""
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Войдите в аккаунт, чтобы обновить статус места"}, status=401)
+
     spot = get_object_or_404(ParkingSpot.objects.select_for_update(), dataset=DATASET, is_active=True, code=code)
     try:
         occupied = json.loads(request.body).get("is_occupied")
@@ -535,6 +537,7 @@ def owner_document_delete(request, document_id):
 
     document = get_object_or_404(
         OwnerDocument,
+    RentalBooking,
         pk=document_id,
         user=request.user
     )
@@ -602,6 +605,9 @@ def owner_submit(request):
 @staff_member_required
 @require_GET
 def owner_document_file(request, document_id):
+    if not request.user.has_perm("main.view_ownerdocument"):
+        return HttpResponseForbidden("Нет доступа к документам владельцев")
+
     document = get_object_or_404(OwnerDocument, pk=document_id)
 
     if not document.file:
@@ -618,6 +624,7 @@ def owner_document_file(request, document_id):
         filename=document.name,
     )
     response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "private, no-store"
     return response
 
 
@@ -636,51 +643,54 @@ def signature_png(signature):
     return png if png.startswith(b"\x89PNG") else None
 
 
-def owner_email_for(listing_id):
-    """Почта владельца места по номеру объявления. Объявлений на сервере пока нет (флаг listings выключен),
-    поэтому возвращаем None: владелец получит копию, когда появятся объявления и брони (docs/API.md, «Аренда»)."""
-    return None
-
-
 @require_POST
 def contract_copy(request):
-    """Принять договор с подписью, сохранить и выслать копию на почту человека (и владельца, когда его почта известна).
-    Адресат берётся только из аккаунта на сервере, не из запроса: иначе через этот адрес можно было бы слать письма кому угодно."""
+    """Сохранить и отправить копию договора по подтверждённой брони арендатора."""
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Войдите в аккаунт"}, status=401)
     try:
         data = json.loads(request.body)
-    except (json.JSONDecodeError, AttributeError):
-        return JsonResponse({"error": "invalid JSON"}, status=400)
-    if not isinstance(data, dict):
-        return JsonResponse({"error": "invalid JSON"}, status=400)
+        booking_ref = str(data["booking_ref"])
+        if not booking_ref.isascii() or not booking_ref.isdecimal() or len(booking_ref) > 19:
+            raise ValueError
+        booking_id = int(booking_ref)
+        if not 0 < booking_id <= 2**63 - 1:
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        return JsonResponse({"error": "Укажите номер серверной брони"}, status=400)
 
-    title = str(data.get("title") or "").strip()[:200]
-    booking_ref = str(data.get("booking_ref") or "").strip()[:50]
-    if not title or not booking_ref:
-        return JsonResponse({"error": "Не хватает данных договора"}, status=400)
-    try:
-        total = Decimal(str(data.get("total") or 0))
-        if total < 0 or total > Decimal("99999.99"):
-            raise InvalidOperation
-    except InvalidOperation:
-        return JsonResponse({"error": "Проверьте сумму договора"}, status=400)
-
-    sig = data.get("signature")
-    png = signature_png(sig)
-    if png is None:
-        return JsonResponse({"error": "Поставьте подпись в окошке или проверьте её формат"}, status=400)
-
-    place = str(data.get("place") or "").strip()[:100]
-    owner = str(data.get("owner") or "").strip()[:200]
-    when_text = str(data.get("when_text") or "").strip()[:200]
-    copy = ContractCopy.objects.create(
-        booking_ref=booking_ref, user=request.user, title=title, place=place, owner_name=owner,
-        when_text=when_text, total=total, signature=sig)
+    owned = RentalBooking.objects.filter(pk=booking_id, renter=request.user)
+    booking_ref = str(booking_id)
+    with transaction.atomic():
+        # Сериализуем сохранение копий для этой брони, в том числе в SQLite.
+        confirmed = owned.filter(status="confirmed")
+        if not confirmed.update(status=F("status")):
+            if not owned.exists():
+                return JsonResponse({"error": "Бронь не найдена"}, status=404)
+            return JsonResponse({"error": "Владелец ещё не подтвердил бронь"}, status=409)
+        existing = ContractCopy.objects.filter(booking_id=booking_id).first()
+        if existing:
+            return JsonResponse({"ok": True, "id": existing.id, "emailed": bool(existing.emailed_to)})
+        booking = confirmed.select_related("listing__spot", "listing__owner").get()
+        listing = booking.listing
+        title = "Место с зарядкой" if listing.ev else "Место во дворе"
+        place = str(listing.spot.display_number or listing.spot.code)
+        owner = listing.owner.get_full_name()
+        start = timezone.localtime(booking.starts_at)
+        end = timezone.localtime(booking.ends_at)
+        when_text = f"{start:%d.%m.%Y %H:%M} — {end:%d.%m.%Y %H:%M}"
+        total = booking.total
+        png = signature_png(booking.signature)
+        if png is None:
+            return JsonResponse({"error": "Подпись брони недоступна"}, status=409)
+        copy = ContractCopy.objects.create(
+            booking=booking, booking_ref=booking_ref, user=request.user, title=title, place=place, owner_name=owner,
+            when_text=when_text, total=total, signature=booking.signature,
+        )
 
     recipients = [request.user.email] if request.user.email else []
     sent = False
-    if recipients:
+    if recipients and settings.EMAIL_BACKEND != "django.core.mail.backends.console.EmailBackend":
         name = (request.user.get_full_name() or request.user.email).strip()
         body = (
             "Договор аренды парковочного места принят в приложении «Место есть».\n\n"

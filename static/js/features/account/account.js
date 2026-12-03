@@ -10,7 +10,7 @@ function accountView() {
     var bonus = BONUS.card();
     if (!state.user) {
         return '<h1 class="h1">Аккаунт</h1>' + (state.gate ? '<div class="card" style="background:var(--lime-tint);border-color:transparent"><b>' + esc(state.gate) + '</b></div>' : '') +
-            '<section class="card"><div class="lbl">Вы гость</div><p class="muted sm" style="margin-top:6px">Смотреть карту и отмечать места можно без регистрации. Аккаунт нужен, чтобы бронировать и сдавать места: договор заключается между конкретными людьми.</p></section>' +
+            '<section class="card"><div class="lbl">Вы гость</div><p class="muted sm" style="margin-top:6px">Карту можно смотреть без регистрации. Войдите в аккаунт, чтобы обновлять статусы мест, бронировать и сдавать парковку.</p></section>' +
             AUTH.guestHtml() + bonus + docs;
     }
     var reqs = (live('bookings') ? (state.incoming || []) : state.bookings).filter(function (b) { return b.status === 'request'; }), u = state.user;

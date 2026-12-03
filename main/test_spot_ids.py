@@ -4,9 +4,10 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 from io import StringIO
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.utils import timezone
 from main.models import ParkingSpot, SpotObservation, SpotHourStat, ParkingZone, SpotIdentity
 from main.spot_identity import DATASET
@@ -116,6 +117,14 @@ class CanonicalSpotsTests(TestCase):
 
     def test_exact_status_persists_after_reload_and_leaves_neighbor_free(self):
         d=self.small();call_command('import_spots',self.write(d));code=d['features'][0]['properties']['id']
+        url = f"/api/spots/{code}/status/"
+        payload = {"data": '{"is_occupied":true}', "content_type": "application/json"}
+        self.assertEqual(self.client.post(url, **payload).status_code, 401)
+        self.client = Client(enforce_csrf_checks=True)
+        self.client.force_login(get_user_model().objects.create_user(username="map-user"))
+        self.assertEqual(self.client.post(url, **payload).status_code, 403)
+        self.client.get("/map")
+        self.client.defaults["HTTP_X_CSRFTOKEN"] = self.client.cookies["csrftoken"].value
         self.assertEqual(self.client.post(f'/api/spots/{code}/status/',data=json.dumps({'is_occupied':True}),content_type='application/json').status_code,200)
         api=self.client.get('/api/spots/').json();by={f['properties']['id']:f['properties'] for f in api['features']}
         self.assertTrue(by[code]['is_occupied']);self.assertIs(by[d['features'][1]['properties']['id']]['is_occupied'], False)

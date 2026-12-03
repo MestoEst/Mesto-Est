@@ -3,10 +3,11 @@ from decimal import Decimal
 import json
 
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.test import TestCase
 from django.utils import timezone
 
-from .models import ParkingSpot, ParkingZone, RentalBooking, UserProfile
+from .models import ContractCopy, ParkingSpot, ParkingZone, RentalBooking, UserProfile
 from .spot_identity import DATASET
 
 
@@ -14,7 +15,7 @@ class RentalFlowTests(TestCase):
     def setUp(self):
         users = get_user_model()
         self.owner = users.objects.create_user(username="owner")
-        self.driver = users.objects.create_user(username="driver")
+        self.driver = users.objects.create_user(username="driver", email="driver@example.test")
         self.other = users.objects.create_user(username="other")
         zone = ParkingZone.objects.create(
             code="z1", name="Зона 1", display_number=1, display_order=1, street_id="s1",
@@ -106,3 +107,28 @@ class RentalFlowTests(TestCase):
         }), content_type="application/json")
         self.assertEqual(response.json()["status"], "draft")
         self.assertEqual(self.client.get("/api/listings/").json(), [])
+
+    def test_contract_uses_confirmed_booking_and_server_data(self):
+        listing = self.publish()
+        self.client.force_login(self.driver)
+        self.assertEqual(self.post("/api/contracts/", {"booking_ref": "local"}).status_code, 400)
+        self.assertEqual(self.post("/api/contracts/", {"booking_ref": "999"}).status_code, 404)
+        booking_id = self.request_booking(listing).json()["id"]
+        payload = {"booking_ref": booking_id, "total": "0.01", "title": "Ignored", "email": "other@example.test"}
+        self.assertEqual(self.post("/api/contracts/", payload).status_code, 409)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.post(f"/api/bookings/{booking_id}/answer/", {"accept": True}).status_code, 200)
+        self.assertEqual(self.post("/api/contracts/", payload).status_code, 404)
+        self.assertFalse(ContractCopy.objects.exists())
+
+        self.client.force_login(self.driver)
+        result = self.post("/api/contracts/", payload)
+        self.assertEqual(result.status_code, 201, result.content)
+        copy = ContractCopy.objects.get()
+        self.assertEqual(copy.booking_id, booking_id)
+        self.assertEqual(copy.total, Decimal("7.00"))
+        self.assertEqual(copy.title, "Место во дворе")
+        self.assertEqual(copy.signature, copy.booking.signature)
+        self.assertEqual(mail.outbox[0].to, ["driver@example.test"])
+        self.assertEqual(self.post("/api/contracts/", payload).json()["id"], copy.id)
+        self.assertEqual(len(mail.outbox), 1)

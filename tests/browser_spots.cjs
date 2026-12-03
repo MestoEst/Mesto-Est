@@ -19,6 +19,19 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
   const ids=await page.evaluate(()=>zone(state.sel).bays.slice(0,3).map(b=>b.id));
   await page.locator('#strip [data-a="spot"]').first().click();
   assert.equal(await page.evaluate(()=>state.spot),ids[0]);
+  await page.locator('[data-a="mark"][data-v="busy"]').click();
+  assert.equal(await page.evaluate(()=>state.last), null);
+  const registration = await page.evaluate(async () => {
+    const response = await API.post('/api/auth/register/', {
+      surname: 'Тест', name: 'Тест', phone: '+375290000000',
+      email: 'map-' + Date.now() + '@example.test', password: 'test-password'
+    });
+    return response.id;
+  });
+  assert.ok(registration);
+  await page.reload();
+  await page.waitForFunction(()=>state.user && SPOT_DATA.status==='ready' && MAP.map());
+  await page.locator('#strip [data-a="spot"]').first().click();
   const response=page.waitForResponse(r=>r.url().includes('/api/spots/'+encodeURIComponent(ids[0])+'/status/'));
   await page.locator('[data-a="mark"][data-v="busy"]').click();assert.equal((await response).status(),200);
   await page.waitForFunction(()=>!API.spotPending);
@@ -53,7 +66,16 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
     await page.evaluate(() => SPOTS.counts(zone(state.sel)).unknown),
     0
 );
-  await page.locator('[data-a="tab"][data-v="offer"]').click();await page.locator('#ostrip [data-a="opick"]').nth(1).click();assert.ok(await page.evaluate(()=>!!offer.spotId));
+  const ownerSpot = await page.evaluate(async () => {
+    const z = ZS.find(zone => zone.street === 's1' && zone.bays.length);
+    const bay = z.bays[0];
+    await API.put('/api/me/owner/', {
+      is_owner: true, parking: z.street, place: String(bay.num), spot_id: bay.id
+    });
+    return bay.id;
+  });
+  await page.goto(process.env.SPOT_TEST_URL+'/offer?map=flat');
+  await page.waitForFunction(id => offer.spotId === id, ownerSpot);
   await page.locator('[data-a="tab"][data-v="map"]').click();await page.evaluate(()=>{MAP.map().setZoom(18);});
   await page.waitForFunction(()=>document.querySelectorAll('.sp-zone').length>0);await page.screenshot({path:'work/browser/zone-labels.png'});
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:'work/browser/mobile.png'});
