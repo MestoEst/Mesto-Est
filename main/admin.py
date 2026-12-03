@@ -174,6 +174,7 @@ class OwnerDocumentAdmin(admin.ModelAdmin):
     list_display = ("user", "kind", "name", "size", "uploaded_at")
     list_filter = ("kind", "uploaded_at")
     search_fields = ("user__email", "name")
+    exclude = ("file",)
     readonly_fields = (
         "user",
         "kind",
