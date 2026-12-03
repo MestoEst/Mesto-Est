@@ -15,7 +15,7 @@ async function open(t, options) {
 }
 
 test('Выбор постоянного ID, сохранение отметки через API и отмена', async t=>{
- const page=await open(t,{pathname:'/map',apiHandler:(p,req)=>p === '/api/spots/spot-test/status/' ? {body:{is_occupied:req.postDataJSON().is_occupied}} : undefined});
+ const page=await open(t,{pathname:'/map',loggedIn:true,apiHandler:(p,req)=>p === '/api/spots/spot-test/status/' ? {body:{is_occupied:req.postDataJSON().is_occupied}} : undefined});
  await page.locator('[data-a="spot"][data-v="spot-test"]').click();
  await page.locator('[data-a="mark"][data-v="busy"]').click();
  await page.waitForFunction(()=>!API.spotPending);
@@ -83,7 +83,7 @@ test('Выбор своего места возвращает постоянны
  assert.equal(await page.evaluate(()=>state.user.owner.spotId),'spot-test');
 });
 test('Ошибка сохранения отметки возвращает статус и бонусы',async t=>{
- const page=await open(t,{pathname:'/map',apiHandler:p=>p === '/api/spots/spot-test/status/' ? {status:400,body:{error:'Тестовый отказ отметки'}} : undefined});
+ const page=await open(t,{pathname:'/map',loggedIn:true,apiHandler:p=>p === '/api/spots/spot-test/status/' ? {status:400,body:{error:'Тестовый отказ отметки'}} : undefined});
  await page.locator('[data-a="spot"][data-v="spot-test"]').click();
  await page.locator('[data-a="mark"][data-v="busy"]').click();
  await page.waitForFunction(()=>!API.spotPending && state.last===null);

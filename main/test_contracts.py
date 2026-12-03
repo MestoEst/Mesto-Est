@@ -27,14 +27,6 @@ class OwnerDocumentAccessTests(TestCase):
             response.close()
 
 
-class ContractCopyTests(TestCase):
-    def test_local_reference_cannot_create_contract(self):
-        self.client.force_login(get_user_model().objects.create_user(username="driver"))
-        response = self.client.post("/api/contracts/", {"booking_ref": "b1"}, content_type="application/json")
-        self.assertEqual(response.status_code, 409)
-        self.assertFalse(ContractCopy.objects.exists())
-
-
 class FreeByDefaultTests(TestCase):
     def test_model_default_is_free(self):
         spot = ParkingSpot.objects.create(code="x1", geometry={"type": "Polygon", "coordinates": []})

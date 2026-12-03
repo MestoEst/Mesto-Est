@@ -153,6 +153,8 @@ function applyCanonical(data) {
     STREETS = Object.keys(streets).map(function (id) { var st = streets[id]; st.bc.forEach(function (c) { st.c[0] += c[0] / st.bc.length; st.c[1] += c[1] / st.bc.length; }); return st; });
     DISTRICT.zones = ZS;
     FEATS = data.features;
+    if (typeof API !== 'undefined' && API.on('listings'))
+        return;
     DISTRICT.listings = MAP_EXTRAS.listings.map(function (l) { return Object.assign({}, l); }).filter(function (l) {
         var match;
         for (var z of ZS) {

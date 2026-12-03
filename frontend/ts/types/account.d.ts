@@ -15,6 +15,7 @@ interface MestoOwnerResponse {
   parking?: string;
   addr?: string;
   place?: string;
+  spot_id?: MestoSpotId | null;
   status?: MestoOwnerStatus;
   submitted_at?: string;
   reject_reason?: string;

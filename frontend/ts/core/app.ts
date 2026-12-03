@@ -108,7 +108,7 @@ function closeModal(){ requiredElement('#modal').hidden = true; }
 var toastT: ReturnType<typeof setTimeout> | undefined;
 function toast(m: string){ var t = requiredElement('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(function(){ t.classList.remove('on'); }, 2800); }
 
-act('tab', function(v){ if(v !== 'map' && v !== 'rent' && v !== 'offer' && v !== 'account' && v !== 'docs') return; state.tab = v; if(v !== 'account') state.gate = ''; if(v !== 'rent') state.zoneFilter = ''; render(true); });
+act('tab', function(v){ if(v !== 'map' && v !== 'rent' && v !== 'offer' && v !== 'account' && v !== 'docs') return; state.tab = v; if(v !== 'account') state.gate = ''; if(v !== 'rent') state.zoneFilter = ''; render(true); emit('tab', v); });
 act('theme', function(v){ if(v !== 'light' && v !== 'dark') return; state.theme = v; document.documentElement.setAttribute('data-theme', v); themeSeg(); });
 act('close', closeModal);
 

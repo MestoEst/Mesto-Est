@@ -1,4 +1,7 @@
+import base64
+import binascii
 import json
+import logging
 import os
 from datetime import timedelta
 
@@ -15,6 +18,8 @@ from django.contrib.auth import logout as auth_logout
 from django.db import transaction, IntegrityError
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
+from django.conf import settings
+from django.core.mail import EmailMessage
 from django.core.files.storage import default_storage
 from django.contrib.admin.views.decorators import staff_member_required
 from .models import (
@@ -23,7 +28,9 @@ from .models import (
     SpotHourStat,
     UserProfile,
     ParkingZone,
+    ContractCopy,
     OwnerDocument,
+    RentalBooking,
 )
 
 from .spot_identity import DATASET
@@ -50,6 +57,7 @@ def owner_payload(profile):
         "parking": profile.parking,
         "addr": profile.addr,
         "place": profile.place,
+        "spot_id": profile.owner_spot.code if profile.owner_spot_id else None,
         "reject_reason": profile.reject_reason,
         "submitted_at": (
             timezone.localtime(submitted_at).strftime("%d.%m %H:%M")
@@ -375,19 +383,42 @@ def owner_detail(request):
     if not all(isinstance(value, str) for value in (addr, place)):
         return JsonResponse({"error": "Адрес и описание должны быть строками"}, status=400)
 
+    addr, place = addr.strip(), place.strip()
+    if len(addr) > 255 or len(place) > 100:
+        return JsonResponse({"error": "Адрес или номер места слишком длинный"}, status=400)
+
+    spot_code = data.get("spot_id")
+    if spot_code is not None and (not isinstance(spot_code, str) or len(spot_code) > 50):
+        return JsonResponse({"error": "Некорректный идентификатор места"}, status=400)
+
+    # Existing clients may omit the field when saving the same address.
+    spot = None
+    if is_owner and "spot_id" not in data and (parking, place) == (profile.parking, profile.place):
+        spot = profile.owner_spot
+    elif is_owner and spot_code:
+        spot = ParkingSpot.objects.filter(
+            code=spot_code, dataset=DATASET, is_active=True, zone__street_id=parking,
+        ).first()
+        if spot is None or not place.isascii() or not place.isdecimal() or spot.display_number != int(place):
+            return JsonResponse({"error": "Выбранное место не совпадает с улицей и номером"}, status=400)
+
+    changed_place = (parking, addr, place, getattr(spot, "pk", None)) != (
+        profile.parking, profile.addr, profile.place, profile.owner_spot_id,
+    )
     profile.is_owner = is_owner
     profile.parking = parking
-    profile.addr = addr.strip()
-    profile.place = place.strip()
+    profile.addr = addr
+    profile.place = place
+    profile.owner_spot = spot
 
-    if not is_owner:
-        profile.owner_status = "none"
+    fields = ["is_owner", "parking", "addr", "place", "owner_spot"]
+    if not is_owner or changed_place or profile.owner_status == "none":
+        profile.owner_status = "draft" if is_owner else "none"
         profile.owner_submitted_at = None
         profile.reject_reason = ""
-    elif profile.owner_status == "none":
-        profile.owner_status = "draft"
+        fields += ["owner_status", "owner_submitted_at", "reject_reason"]
 
-    profile.save()
+    profile.save(update_fields=fields)
 
     return JsonResponse(owner_payload(profile))
 
@@ -506,6 +537,7 @@ def owner_document_delete(request, document_id):
 
     document = get_object_or_404(
         OwnerDocument,
+    RentalBooking,
         pk=document_id,
         user=request.user
     )
@@ -596,8 +628,87 @@ def owner_document_file(request, document_id):
     return response
 
 
+log = logging.getLogger(__name__)
+MAX_SIGNATURE_CHARS = 400_000           # ~300 КБ картинки в base64
+
+
+def signature_png(signature):
+    prefix = "data:image/png;base64,"
+    if not isinstance(signature, str) or not signature.startswith(prefix) or len(signature) > MAX_SIGNATURE_CHARS:
+        return None
+    try:
+        png = base64.b64decode(signature[len(prefix):], validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    return png if png.startswith(b"\x89PNG") else None
+
+
 @require_POST
 def contract_copy(request):
+    """Сохранить и отправить копию договора по подтверждённой брони арендатора."""
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Войдите в аккаунт"}, status=401)
-    return JsonResponse({"error": "Для договора требуется подтверждённая серверная бронь"}, status=409)
+    try:
+        data = json.loads(request.body)
+        booking_ref = str(data["booking_ref"])
+        if not booking_ref.isascii() or not booking_ref.isdecimal() or len(booking_ref) > 19:
+            raise ValueError
+        booking_id = int(booking_ref)
+        if not 0 < booking_id <= 2**63 - 1:
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        return JsonResponse({"error": "Укажите номер серверной брони"}, status=400)
+
+    owned = RentalBooking.objects.filter(pk=booking_id, renter=request.user)
+    booking_ref = str(booking_id)
+    with transaction.atomic():
+        # Сериализуем сохранение копий для этой брони, в том числе в SQLite.
+        confirmed = owned.filter(status="confirmed")
+        if not confirmed.update(status=F("status")):
+            if not owned.exists():
+                return JsonResponse({"error": "Бронь не найдена"}, status=404)
+            return JsonResponse({"error": "Владелец ещё не подтвердил бронь"}, status=409)
+        existing = ContractCopy.objects.filter(booking_id=booking_id).first()
+        if existing:
+            return JsonResponse({"ok": True, "id": existing.id, "emailed": bool(existing.emailed_to)})
+        booking = confirmed.select_related("listing__spot", "listing__owner").get()
+        listing = booking.listing
+        title = "Место с зарядкой" if listing.ev else "Место во дворе"
+        place = str(listing.spot.display_number or listing.spot.code)
+        owner = listing.owner.get_full_name()
+        start = timezone.localtime(booking.starts_at)
+        end = timezone.localtime(booking.ends_at)
+        when_text = f"{start:%d.%m.%Y %H:%M} — {end:%d.%m.%Y %H:%M}"
+        total = booking.total
+        png = signature_png(booking.signature)
+        if png is None:
+            return JsonResponse({"error": "Подпись брони недоступна"}, status=409)
+        copy = ContractCopy.objects.create(
+            booking=booking, booking_ref=booking_ref, user=request.user, title=title, place=place, owner_name=owner,
+            when_text=when_text, total=total, signature=booking.signature,
+        )
+
+    recipients = [request.user.email] if request.user.email else []
+    sent = False
+    if recipients and settings.EMAIL_BACKEND != "django.core.mail.backends.console.EmailBackend":
+        name = (request.user.get_full_name() or request.user.email).strip()
+        body = (
+            "Договор аренды парковочного места принят в приложении «Место есть».\n\n"
+            f"Место: {title}" + (f", № {place}" if place else "") + "\n"
+            f"Владелец: {owner or 'не указан'}\n"
+            f"Пользователь: {name}\n"
+            f"Срок: {when_text or 'не указан'}\n"
+            f"Цена: {'бесплатно' if not total else str(total) + ' Br'}\n\n"
+            "Подпись пользователя во вложении (podpis.png)."
+        )
+        mail = EmailMessage(subject=f"Договор аренды места: {title}", body=body,
+                            from_email=getattr(settings, "DEFAULT_FROM_EMAIL", None), to=recipients)
+        mail.attach("podpis.png", png, "image/png")
+        try:
+            mail.send(fail_silently=False)
+            sent = True
+            copy.emailed_to = recipients
+            copy.save(update_fields=["emailed_to"])
+        except Exception:                       # письмо не ушло: договор и подпись всё равно сохранены
+            log.exception("contract copy email failed for %s", booking_ref)
+    return JsonResponse({"ok": True, "id": copy.id, "emailed": sent}, status=201)

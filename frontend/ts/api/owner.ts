@@ -10,6 +10,7 @@
       parking: o.parking || 'other',
       addr: o.addr || '',
       place: o.place || '',
+      spotId: o.spot_id || null,
       status: o.status || (o.is_owner ? 'draft' : 'none'),
       sentAt: o.submitted_at || '',
       reason: o.reject_reason || '',
@@ -22,7 +23,7 @@
   API.map.owner = mapOwner;
 
   function ownerBody(o: MestoOwner) {
-    return {is_owner: !!o.on, parking: o.parking, addr: o.addr, place: o.place};
+    return {is_owner: !!o.on, parking: o.parking, addr: o.addr, place: o.place, spot_id: o.spotId || null};
   }
 
   var ownerStatusTimer: ReturnType<typeof setInterval> | null = null;
@@ -45,7 +46,7 @@
         if (!data || state.user !== user || user.owner !== current) return;
         var updated = mapOwner(data);
         if (current.status !== updated.status || current.reason !== updated.reason) {
-          updated.spotId = current.spotId;
+          if (data.spot_id === undefined) updated.spotId = current.spotId;
           user.owner = updated;
           render();
           if (updated.status !== 'pending') stopOwnerStatusCheck();

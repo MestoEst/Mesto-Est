@@ -26,7 +26,7 @@ async function open(browser, t, { loggedIn = false, pathname = '/register', reje
       const file = path.resolve(root, '.' + p);
       if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
       let body = fs.readFileSync(file, 'utf8');
-      if(p === '/static/js/config/django.js') body += '\nwindow.MESTO_CONFIG.router = ' + JSON.stringify(router) + '; Object.assign(window.MESTO_CONFIG.api, ' + JSON.stringify(flags) + ');';
+      if(p === '/static/js/config/django.js') body += '\nwindow.MESTO_CONFIG.router = ' + JSON.stringify(router) + '; Object.assign(window.MESTO_CONFIG.api, ' + JSON.stringify({ listings: false, bookings: false, ...flags }) + ');';
       return route.fulfill({ contentType: p.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8', body });
     }
     if (!p.startsWith('/api/')) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });

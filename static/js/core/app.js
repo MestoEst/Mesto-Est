@@ -148,7 +148,7 @@ function toast(m) { var t = requiredElement('#toast'); t.textContent = m; t.clas
 act('tab', function (v) { if (v !== 'map' && v !== 'rent' && v !== 'offer' && v !== 'account' && v !== 'docs')
     return; state.tab = v; if (v !== 'account')
     state.gate = ''; if (v !== 'rent')
-    state.zoneFilter = ''; render(true); });
+    state.zoneFilter = ''; render(true); emit('tab', v); });
 act('theme', function (v) { if (v !== 'light' && v !== 'dark')
     return; state.theme = v; document.documentElement.setAttribute('data-theme', v); themeSeg(); });
 act('close', closeModal);
