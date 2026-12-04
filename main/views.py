@@ -174,6 +174,8 @@ def app_page(request, **kwargs):
     """Любая страница сайта (/map, /rent, /offer, /account, /login, /register, /docs/...).
     Отдаёт приложение, нужный раздел открывает JS по адресу. Кука csrftoken нужна для POST-запросов API."""
     return render(request, 'mesto_prototype.html', {
+        # Presentation only: does not grant authorization or bypass CSRF.
+        "mobile_shell": request.GET.getlist("mobile") == ["1"],
         "disable_contract_email": settings.MESTO_PILOT and not settings.MESTO_PILOT_EMAIL,
     })
 

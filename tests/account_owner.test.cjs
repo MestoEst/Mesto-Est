@@ -40,8 +40,8 @@ function setup({ api = true, respond = () => userResponse } = {}) {
     clearInterval: id => intervals.delete(id),
     fetch: async (url, options) => {
       const request = { url, ...options }; requests.push(request);
-      const result = await respond(request), status = result?.httpStatus || 200;
-      return { ok: status < 400, status, text: async () => JSON.stringify(result?.httpStatus ? { error: result.message } : result) };
+      const result = await respond(request), status = result?.httpStatus || (url === '/api/auth/logout/' ? 204 : 200);
+      return { ok: status < 400, status, text: async () => status === 204 ? '' : JSON.stringify(result?.httpStatus ? { error: result.message } : result) };
     }
   });
   for (const source of sources) vm.runInContext(source, context);
@@ -209,7 +209,7 @@ test('Ответ опроса старого аккаунта игнорируе
   h.login(); const o = ownerWithDocs(h); h.fire('owner-submit', { owner: o }); await flush(); [...h.intervals.values()][0].fn();
   const next = { ...h.state.user, id: 8, owner: { ...o, status: 'draft' } }; h.state.user = next;
   resolve({ is_owner: true, status: 'verified' }); await flush(); assert.equal(next.owner.status, 'draft');
-  h.actions.logout(); assert.equal(h.intervals.size, 0);
+  h.actions.logout(); await flush(); assert.equal(h.intervals.size, 0);
 });
 for (const [name, result] of [['отказ', { httpStatus: 400, message: 'Нужен документ' }], ['пустой ответ', null]]) {
   test('Неуспешный submit возвращает draft: ' + name, async () => {

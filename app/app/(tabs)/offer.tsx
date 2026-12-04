@@ -1,2 +1,2 @@
-import { Pending } from '../../src/Screen';
-export default function OfferScreen() { return <Pending title="Сдать место" description="Здесь появится публикация подтверждённого машино-места." />; }
+// Route marker; the shared LegacyPortal is mounted in the layout.
+export default function Route() { return null; }

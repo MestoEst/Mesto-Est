@@ -3,10 +3,19 @@
     "strict": true,
     "target": "ES2020",
     "module": "CommonJS",
-    "lib": ["ES2020", "DOM"],
+    "lib": [
+      "ES2020",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "types": [],
     "rootDir": "src",
     "noEmitOnError": true
   },
-  "include": ["src/api/spots.ts", "src/features/map/navigation.ts", "src/theme.ts", "src/tabs.ts"]
+  "include": [
+    "src/api/spots.ts",
+    "src/features/map/navigation.ts",
+    "src/theme.ts",
+    "src/tabs.ts"
+  ]
 }

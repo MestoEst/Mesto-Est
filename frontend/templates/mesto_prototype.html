@@ -14,8 +14,9 @@
 <link rel="stylesheet" href="{% static 'css/map/mesto-map.css' %}">
 <link rel="stylesheet" href="{% static 'css/core/product.css' %}">
 <link rel="stylesheet" href="{% static 'css/map/spots.css' %}">
+{% if mobile_shell %}<link rel="stylesheet" href="{% static 'css/core/mobile-shell.css' %}">{% endif %}
 </head>
-<body>
+<body{% if mobile_shell %} data-mobile-shell="1"{% endif %}>
 <div class="app">
   <header class="top">
     <div class="wm"><i aria-hidden="true"></i>место есть</div>
@@ -32,11 +33,11 @@
 <script src="{% static 'js/core/util.js' %}"></script>
 <script src="{% static 'js/core/state.js' %}"></script>
 <script src="{% static 'js/core/app.js' %}?v=2"></script>
-<script src="{% static 'js/api/client.js' %}"></script>
+<script src="{% static 'js/api/client.js' %}?v=mobile-auth-1"></script>
 <script src="{% static 'js/api/zones.js' %}"></script>
 <script src="{% static 'js/api/rent.js' %}"></script>
 <script src="{% static 'js/api/owner.js' %}"></script>
-<script src="{% static 'js/auth/auth.js' %}"></script>
+<script src="{% static 'js/auth/auth.js' %}?v=mobile-auth-1"></script>
 <script src="{% static 'js/features/docs/docs.js' %}?v=2"></script>
 <script src="{% static 'js/features/bonus/bonus.js' %}"></script>
 <script src="{% static 'js/features/map/spots.js' %}"></script>

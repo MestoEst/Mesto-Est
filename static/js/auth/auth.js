@@ -9,7 +9,7 @@
      4. СЕРВЕР    запросы к Django; работают, когда в шаблоне включён флаг  auth: true
    Пока флаг выключен, аккаунт живёт только в памяти страницы (демо). Подключается после api/client.js. */
 var AUTH = (function () {
-    var ev = API.ev, on = API.on, say = API.say, soft = API.soft, SIGNUP_DOCS = ['terms', 'privacy'];
+    var ev = API.ev, on = API.on, say = API.say, SIGNUP_DOCS = ['terms', 'privacy'];
     function inputValue(selector) { return $(selector)?.value || ''; }
     /* ================= 1. ФОРМЫ ================= */
     function authSwitch() {
@@ -61,8 +61,67 @@ var AUTH = (function () {
     /* Отправить человека на вкладку «Аккаунт» с пояснением: используют вкладки «Аренда» и «Сдать» */
     function needAccount(msg) { state.gate = msg; state.tab = 'account'; render(true); toast('Сначала создайте аккаунт'); }
     function needPassport(msg) { state.gate = msg; state.tab = 'account'; render(true); toast(on('bookings') ? 'Добавьте идентификационный номер' : 'Добавьте паспортные данные'); }
-    act('authmode', function (v) { state.authMode = v === 'login' ? 'login' : 'new'; render(); });
+    // Serialize mutations of the same Django session. In particular a queued logout
+    // must run after an outstanding login/registration, not race its session cookie.
+    let authOperation = null;
+    let queuedLogout = false, authRevision = 0, sessionReady = false;
+    function announceSession() { sessionReady = true; emit('session'); }
+    function authAvailable() {
+        if (!authOperation)
+            return true;
+        toast('Дождитесь завершения операции');
+        return false;
+    }
+    function beginAuth(operation) {
+        if (!authAvailable())
+            return false;
+        authOperation = operation;
+        authRevision++;
+        return true;
+    }
+    function finishAuth() {
+        authOperation = null;
+        if (queuedLogout) {
+            queuedLogout = false;
+            requestLogout();
+        }
+        else if (!sessionReady)
+            announceSession();
+    }
+    function clearSession() {
+        state.user = null;
+        state.bookings = [];
+        state.mine = [];
+        state.gate = '';
+        emit('logout');
+        render(true);
+        toast('Вы вышли');
+    }
+    function requestLogout() {
+        if (!on('auth')) {
+            clearSession();
+            return;
+        }
+        if (authOperation === 'logout')
+            return;
+        if (authOperation) {
+            queuedLogout = true;
+            toast('Выход после завершения операции');
+            return;
+        }
+        if (!beginAuth('logout'))
+            return;
+        // The Django endpoint returns 204. A redirect, HTML response, CSRF error or
+        // failed network request must never be treated as confirmation of logout.
+        API.req('POST', '/api/auth/logout/', {}, false, 204).then(clearSession)
+            .catch(function () { toast('Не удалось подтвердить выход. Проверьте сеть и повторите.'); })
+            .finally(finishAuth);
+    }
+    act('authmode', function (v) { if (!authAvailable())
+        return; state.authMode = v === 'login' ? 'login' : 'new'; render(); });
     act('signup', function () {
+        if (!authAvailable())
+            return;
         var f = { name: inputValue('#ac-n').trim(), surname: inputValue('#ac-s').trim(), patr: inputValue('#ac-o').trim(), phone: inputValue('#ac-p').trim(), email: inputValue('#ac-e').trim(), password: inputValue('#ac-w') };
         var err = checkSignup(f) || consentCheck('signup', SIGNUP_DOCS);
         if (err) {
@@ -70,13 +129,20 @@ var AUTH = (function () {
             return;
         }
         consentReset('signup');
-        state.user = { name: f.name, surname: f.surname, patr: f.patr, phone: f.phone, email: f.email, pid: null, passport: null, owner: ownCall('take', null) };
+        const user = { name: f.name, surname: f.surname, patr: f.patr, phone: f.phone, email: f.email, pid: null, passport: null, owner: ownCall('take', null) };
         state.gate = '';
-        emit('signup', { user: state.user, password: f.password }); /* → часть 4: POST /api/auth/register/ */
+        if (on('auth')) {
+            emit('signup', { user, password: f.password });
+            return;
+        }
+        state.user = user;
+        emit('signup', { user, password: f.password });
         render(true);
         toast('Аккаунт создан');
     });
     act('login', function () {
+        if (!authAvailable())
+            return;
         var le = inputValue('#lg-e').trim(), lw = inputValue('#lg-w');
         if (!live('auth')) {
             toast('Аккаунт не найден. Создайте новый');
@@ -113,7 +179,7 @@ var AUTH = (function () {
         render(true);
         toast('Данные сохранены');
     });
-    act('logout', function () { emit('logout'); state.user = null; state.bookings = []; state.mine = []; render(true); }); /* → POST /api/auth/logout/ */
+    act('logout', requestLogout);
     /* ================= 4. СЕРВЕР (флаг auth) ================= */
     /* ответ сервера → то, что понимает интерфейс (имена полей см. docs/API.md) */
     function mapUser(j) {
@@ -129,45 +195,51 @@ var AUTH = (function () {
         if (owner)
             state.user.owner = owner;
         state.gate = '';
-        emit('session');
+        announceSession();
         render(true);
     }
     /* при открытии страницы: если есть сессия Django, человек остаётся вошедшим */
     ev('ready', function () {
         if (!on('auth')) {
-            emit('session');
+            announceSession();
             return;
         }
-        API.get('/api/me/').then(function (j) { if (j && j.id)
-            setUser(j);
-        else
-            emit('session'); }).catch(function () { emit('session'); });
+        const revision = authRevision;
+        API.get('/api/me/').then(function (j) {
+            if (revision !== authRevision)
+                return;
+            if (j && j.id)
+                setUser(j);
+            else
+                announceSession();
+        }).catch(function () { if (revision === authRevision)
+            announceSession(); });
     });
     ev('signup', function (d) {
-        if (!on('auth'))
+        if (!on('auth') || !beginAuth('signup'))
             return;
         var u = d.user, own = u.owner, mine = (own && own.on) ? own : null;
         API.post('/api/auth/register/', { surname: u.surname, name: u.name, patronymic: u.patr, phone: u.phone, email: u.email, password: d.password }).then(function (j) {
-            if (state.user !== u)
-                return; /* пока шёл запрос, человек вышел */
             setUser(j, mine);
-            if (mine)
-                emit('registered', { owner: mine }); /* документы владельца отправит api/owner.js */
-        }).catch(function (e) {
-            if (state.user === u) {
-                state.user = null;
-                state.authMode = 'new';
-                state.gate = e instanceof Error ? e.message : 'Не удалось создать аккаунт';
-                render(true);
+            if (!queuedLogout) {
+                if (mine)
+                    emit('registered', { owner: mine }); /* документы владельца отправит api/owner.js */
+                toast('Аккаунт создан');
             }
+        }).catch(function (e) {
+            state.authMode = 'new';
+            state.gate = e instanceof Error ? e.message : 'Не удалось создать аккаунт';
+            render(true);
             say(e);
-        });
+        }).finally(finishAuth);
     });
     ev('login', function (d) {
-        API.post('/api/auth/login/', { email: d.email, password: d.password }).then(function (j) { setUser(j); toast('Вы вошли'); }).catch(say);
+        if (!on('auth') || !beginAuth('login'))
+            return;
+        API.post('/api/auth/login/', { email: d.email, password: d.password })
+            .then(function (j) { setUser(j); if (!queuedLogout)
+            toast('Вы вошли'); }).catch(say).finally(finishAuth);
     });
-    ev('logout', function () { if (on('auth'))
-        API.post('/api/auth/logout/').catch(soft); });
     ev('passport', function (d) {
         const user = state.user;
         if (!on('auth') || !user)

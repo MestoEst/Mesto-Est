@@ -1,0 +1,9 @@
+/* The React Native shell owns tab navigation. Keep the nav element in the DOM
+   because the existing renderer updates it; hide it only in the embedded view. */
+body[data-mobile-shell="1"] #nav { display: none; }
+body[data-mobile-shell="1"] .app { padding-top: 0; }
+body[data-mobile-shell="1"] main:not(.mapmain) { padding-bottom: 24px; }
+body[data-mobile-shell="1"] #toast { bottom: 16px; }
+@media (max-width: 959px) {
+  body[data-mobile-shell="1"] .sheet { bottom: 10px; max-height: calc(100% - 164px); }
+}

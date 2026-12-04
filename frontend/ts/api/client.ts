@@ -29,14 +29,15 @@ var API = (function () {
     method: MestoHttpMethod, path: string, body: FormData, form: true
   ): Promise<T | null>;
   function req<T = unknown>(
-    method: MestoHttpMethod, path: string, body?: unknown, form?: false
+    method: MestoHttpMethod, path: string, body?: unknown, form?: false, expectedStatus?: number
   ): Promise<T | null>;
   function req<T = unknown>(
-    method: MestoHttpMethod, path: string, body?: unknown, form = false
+    method: MestoHttpMethod, path: string, body?: unknown, form = false, expectedStatus?: number
   ): Promise<T | null> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     const options: RequestInit = { method, credentials: 'same-origin', headers };
 
+    if (expectedStatus !== undefined) options.redirect = 'error';
     if (method !== 'GET') headers['X-CSRFToken'] = csrf();
     if (body !== undefined) {
       if (form) {
@@ -56,7 +57,7 @@ var API = (function () {
         } catch {
           // Сохраняем прежнее поведение клиента для пустого или не-JSON ответа.
         }
-        if (!response.ok) {
+        if (!response.ok || (expectedStatus !== undefined && response.status !== expectedStatus)) {
           const message = field(data, 'error') || field(data, 'detail')
             || ('Ошибка сервера ' + response.status);
           const error: MestoApiError = Object.assign(new Error(String(message)), {

@@ -1,2 +1,2 @@
-import { Pending } from '../../src/Screen';
-export default function RentScreen() { return <Pending title="Аренда" description="Здесь появится поиск и бронирование свободных интервалов." />; }
+// Route marker; the shared LegacyPortal is mounted in the layout.
+export default function Route() { return null; }
