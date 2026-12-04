@@ -1,0 +1,5 @@
+{
+  "expo": {
+    "name": "Место есть", "slug": "mesto-est", "version": "0.1.0", "orientation": "portrait", "scheme": "mestoest", "userInterfaceStyle": "light", "plugins": ["expo-router"]
+  }
+}
