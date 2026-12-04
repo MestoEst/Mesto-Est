@@ -42,3 +42,27 @@ test('native route mapping and guarded offer login redirect', () => {
   assert.equal(canFinishNavigation('rent','account'),false);
   assert.equal(canFinishNavigation(null,'account'),true);
 });
+
+test('navigation attempt markers reject stale page loads and route messages', () => {
+  const { isCurrentNavigation } = require(process.env.MESTO_TEST_BUILD + '/features/map/navigation.js');
+  const old = legacyPageUrl(origin, 'rent', 1);
+  const current = legacyPageUrl(origin, 'account', 2);
+  const login = origin + '/login?mobile=1&nav=2';
+  const msg = path => JSON.stringify({kind:'mesto-route',path});
+  assert.equal(isCurrentNavigation(old,current),false);
+  assert.equal(isCurrentNavigation(login,current),true);
+  assert.equal(isCurrentNavigation(origin+'/account?mobile=1',current),false);
+  assert.equal(routeFromMessage(msg('/rent?mobile=1&nav=1'),old,current),null);
+  assert.equal(routeFromMessage(msg('/rent?mobile=1&nav=1'),current,current),null);
+  assert.equal(routeFromMessage(msg('/login?mobile=1&nav=2'),current,current),'account');
+  for(const nav of [0,-1,1.2,Infinity,Number.MAX_SAFE_INTEGER+1]) assert.throws(() => legacyPageUrl(origin,'index',nav));
+  for(const nav of ['0','01','-1','1.2','9007199254740992','1&nav=2']) assert.equal(allowLegacyNavigation(origin+'/map?mobile=1&nav='+nav,current),false);
+});
+test('unmarked agreement route cannot finish a pending native navigation', () => {
+  const { isCurrentNavigation } = require(process.env.MESTO_TEST_BUILD + '/features/map/navigation.js');
+  const current = legacyPageUrl(origin,'account',3);
+  const agreement = origin+'/bookings/17/agreement/';
+  assert.equal(isCurrentNavigation(agreement,current),false);
+  assert.equal(isCurrentNavigation(agreement,current,true),true);
+  assert.equal(isCurrentNavigation('https://evil.example.org/bookings/17/agreement/',current,true),false);
+});
