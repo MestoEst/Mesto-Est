@@ -34,3 +34,18 @@ BUILD=$(mktemp -d)
 app/node_modules/.bin/tsc app/src/api/spots.ts --strict --target ES2020 --module commonjs --lib ES2020,DOM --outDir "$BUILD"
 MESTO_TEST_BUILD="$BUILD" node --test app/tests/spots.test.cjs
 ```
+
+## Интерактивная карта: переходный мобильный компонент
+Вкладка «Карта» открывает существующую страницу Django `/map?map=flat` через `react-native-webview` (Expo SDK 58: 14.0.1 по документации Expo). Геометрия, цвета, зум и слои остаются в текущем Leaflet-коде, а не копируются. Однотонный фон выбран для первого теста без зависимости от сетевых тайлов OSM. Кнопка «Проверить API» открывает прежнюю диагностику.
+
+WebView не получает нативный JS-мост, не разделяет cookies намеренно, не разрешает файловые URL и ограничивает переходы на уровне WebView страницами карты того же HTTPS-origin. Это не изоляция от внутренней JS-навигации страницы и не запрет записи на уровне сервера: существующий веб-интерфейс остаётся целиком, возможна двойная навигация. Не вводите реальные данные; тестируйте только закрытый контур с синтетическими аккаунтами. Нативные экраны и авторизация будут отдельным этапом. Проверка реального устройства необходима.
+
+Установка: Node.js >=22.13, `cd app`, `npm install`, `npx expo install --check`, `npm run typecheck`, `npx expo start`. Запишите согласованный HTTPS-origin в `app/.env` как `EXPO_PUBLIC_API_URL`. Установку зависимостей и iOS-запуск ещё нужно подтвердить. При несовпадении версии Expo Go используйте совместимую development build. Lockfile создаётся после успешной установки.
+
+Автономные тесты карты (из корня):
+
+```sh
+BUILD=$(mktemp -d)
+app/node_modules/.bin/tsc app/src/api/spots.ts app/src/features/map/navigation.ts --strict --target ES2020 --module commonjs --lib ES2020,DOM --rootDir app/src --outDir "$BUILD"
+MESTO_TEST_BUILD="$BUILD" node --test app/tests/map-navigation.test.cjs
+```

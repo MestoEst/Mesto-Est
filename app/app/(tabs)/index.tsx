@@ -1,36 +1,42 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Button, StyleSheet, Text, View } from 'react-native';
-import { Screen } from '../../src/Screen';
-import { fetchParkingSummary, type ParkingSummary } from '../../src/api/spots';
+import { useState } from 'react';
+import { ActivityIndicator, Button, Platform, StyleSheet, Text, View } from 'react-native';
+import { WebView } from 'react-native-webview';
+import ParkingDiagnostics from '../../src/features/map/ParkingDiagnostics';
+import { allowMapNavigation, parkingMapUrl } from '../../src/features/map/navigation';
 import { theme } from '../../src/theme';
 
 export default function MapScreen() {
-  const [attempt, setAttempt] = useState(0);
-  const [summary, setSummary] = useState<ParkingSummary | null>(null);
+  const [diagnostics, setDiagnostics] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    let active = true;
-    setSummary(null); setError(null);
-    const timeout = setTimeout(() => { controller.abort(); if (active) setError('Сервер не ответил вовремя'); }, 10000);
-    fetchParkingSummary(process.env.EXPO_PUBLIC_API_URL, controller.signal)
-      .then(data => { if (active && !controller.signal.aborted) setSummary(data); })
-      .catch((e: unknown) => { if (active && !controller.signal.aborted) setError(e instanceof Error ? e.message : 'Нет связи с сервером'); })
-      .finally(() => clearTimeout(timeout));
-    return () => { active = false; clearTimeout(timeout); controller.abort(); };
-  }, [attempt]);
-  return <Screen title="Карта Новой Боровой">
-    <Text style={styles.text}>Проверка подключения к Django. Интерактивная карта ещё не перенесена.</Text>
-    {!summary && !error && <ActivityIndicator accessibilityLabel="Загрузка парковочных данных" />}
-    {error && <Text accessibilityRole="alert" style={styles.text}>{error}</Text>}
-    {summary && <View style={styles.panel}>
-      <Text style={styles.text}>Мест: {summary.places} · Зон: {summary.zones}</Text>
-      <Text style={styles.text}>Последняя отметка свободно: {summary.observedFree}</Text>
-      <Text style={styles.text}>Последняя отметка занято: {summary.observedOccupied}</Text>
-      <Text style={styles.text}>Нет наблюдений: {summary.unknown}</Text>
-      <Text style={styles.text}>Отметки могут устареть и не гарантируют доступность.</Text>
-    </View>}
-    <Button title="Обновить" onPress={() => setAttempt(n => n + 1)} />
-  </Screen>;
+  let uri: string | null = null;
+  let configError: string | null = null;
+  try { uri = parkingMapUrl(process.env.EXPO_PUBLIC_API_URL); }
+  catch (e) { configError = e instanceof Error ? e.message : 'Некорректный адрес сервера'; }
+  const sourceUrl = uri;
+  function retry() { setError(null); setRevision(n => n + 1); }
+  return <View style={styles.page}>
+    <View style={styles.toolbar}>
+      <Text style={styles.note}>Тестовый контур. Отметки не гарантируют доступность. Не вводите реальные персональные данные.</Text>
+      <Button title={diagnostics ? 'Вернуться к карте' : 'Проверить API'} onPress={() => setDiagnostics(v => !v)} />
+    </View>
+    {diagnostics ? <ParkingDiagnostics /> : configError ? <Text style={styles.error} accessibilityRole="alert">{configError}</Text> :
+      Platform.OS === 'web' ? <Text style={styles.error}>Мобильная карта предназначена для iOS и Android. Для браузера используйте существующую страницу Django /map.</Text> :
+      error ? <View style={styles.failure}><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Button title="Повторить" onPress={retry} /></View> :
+      sourceUrl && <WebView key={revision} style={styles.map} source={{uri:sourceUrl}}
+        originWhitelist={['*']}
+        onShouldStartLoadWithRequest={request => allowMapNavigation(request.url, sourceUrl)}
+        javaScriptEnabled domStorageEnabled incognito sharedCookiesEnabled={false}
+        thirdPartyCookiesEnabled={false} allowFileAccess={false} mixedContentMode="never"
+        setSupportMultipleWindows={false} javaScriptCanOpenWindowsAutomatically={false}
+        startInLoadingState renderLoading={() => <View style={styles.loading}><ActivityIndicator accessibilityLabel="Загрузка карты" /></View>}
+        onError={() => setError('Не удалось открыть карту. Проверьте сеть и HTTPS-адрес тестового сервера.')}
+        onHttpError={event => { if (allowMapNavigation(event.nativeEvent.url, sourceUrl)) setError(`Сервер карты: HTTP ${event.nativeEvent.statusCode}`); }} />}
+  </View>;
 }
-const styles = StyleSheet.create({text:{fontSize:16,color:theme.ink,lineHeight:24},panel:{padding:16,gap:8,backgroundColor:theme.white,borderRadius:12}});
+const styles = StyleSheet.create({
+  page:{flex:1,backgroundColor:theme.background}, toolbar:{paddingHorizontal:12,paddingVertical:6},
+  note:{color:theme.muted,fontSize:12,lineHeight:17}, map:{flex:1,backgroundColor:theme.background},
+  error:{padding:16,color:theme.ink,fontSize:15}, failure:{padding:16},
+  loading:{...StyleSheet.absoluteFillObject,alignItems:'center',justifyContent:'center',backgroundColor:theme.background}
+});
