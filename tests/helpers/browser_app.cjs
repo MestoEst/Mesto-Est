@@ -14,8 +14,10 @@ async function open(browser, t, { loggedIn = false, pathname = '/register', reje
   const page = await context.newPage(), errors = [], requests = [];
   let owner = { ...ownerPayload(), ...ownerFields }, docId = 0;
   page.on('pageerror', err => errors.push(err.message));
+  const mobileParams = new URL(pathname, 'http://mesto.test').searchParams.getAll('mobile');
+  const mobileShell = mobileParams.length === 1 && mobileParams[0] === '1';
   let html = fs.readFileSync(path.join(root, standalone ? 'frontend/index.html' : 'frontend/templates/mesto_prototype.html'), 'utf8')
-    .replace('{% load static %}', '').replace(/<link\b[^>]*>/g, tag => styles ? tag : '')
+    .replace('{% load static %}', '').replace(/{% if mobile_shell %}([\s\S]*?){% endif %}/g, (_match, content) => mobileShell ? content : '').replace(/<link\b[^>]*>/g, tag => styles ? tag : '')
     .replace(/{% static '([^']+)' %}/g, '/static/$1')
     .replace(/<script src="(?:\/static|\.\.\/static)\/vendor\/leaflet\/leaflet.js"><\/script>/, tag => leaflet ? tag : '');
   await page.route('**/*', async route => {
@@ -39,7 +41,7 @@ async function open(browser, t, { loggedIn = false, pathname = '/register', reje
     if (p === '/api/spots/') return json(spotsData);
     if (p === '/api/me/') return loggedIn ? json({ ...profile(owner), ...userFields }) : json({ error: 'Войдите' }, 401);
     if (p === '/api/auth/register/' || p === '/api/auth/login/') { loggedIn = true; return json({ ...profile(owner), ...userFields }); }
-    if (p === '/api/auth/logout/') { loggedIn = false; return json({ ok: true }); }
+    if (p === '/api/auth/logout/') { loggedIn = false; return route.fulfill({ status: 204, body: '' }); }
     if (p === '/api/me/owner/') {
       if (req.method() === 'PUT') Object.assign(owner, req.postDataJSON());
       return json(owner);

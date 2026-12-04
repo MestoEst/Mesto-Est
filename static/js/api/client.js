@@ -14,9 +14,11 @@ var API = (function () {
             ? value[name]
             : undefined;
     }
-    function req(method, path, body, form = false) {
+    function req(method, path, body, form = false, expectedStatus) {
         const headers = { Accept: 'application/json' };
         const options = { method, credentials: 'same-origin', headers };
+        if (expectedStatus !== undefined)
+            options.redirect = 'error';
         if (method !== 'GET')
             headers['X-CSRFToken'] = csrf();
         if (body !== undefined) {
@@ -37,7 +39,7 @@ var API = (function () {
             catch {
                 // Сохраняем прежнее поведение клиента для пустого или не-JSON ответа.
             }
-            if (!response.ok) {
+            if (!response.ok || (expectedStatus !== undefined && response.status !== expectedStatus)) {
                 const message = field(data, 'error') || field(data, 'detail')
                     || ('Ошибка сервера ' + response.status);
                 const error = Object.assign(new Error(String(message)), {

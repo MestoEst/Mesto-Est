@@ -1,2 +1,2 @@
-import { Pending } from '../../src/Screen';
-export default function MapScreen() { return <Pending title="Карта Новой Боровой" description="Подключение существующей карты Leaflet и парковочных данных Django — следующий шаг." />; }
+// Route marker; the shared LegacyPortal is mounted in the layout.
+export default function Route() { return null; }
