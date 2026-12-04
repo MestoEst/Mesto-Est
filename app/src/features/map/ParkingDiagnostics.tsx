@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Button, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Screen } from '../../Screen';
 import { fetchParkingSummary, type ParkingSummary } from '../../api/spots';
 import { theme } from '../../theme';
+import { ActionButton } from '../../ui/ActionButton';
 
 export default function ParkingDiagnostics() {
   const [attempt, setAttempt] = useState(0);
@@ -30,7 +31,7 @@ export default function ParkingDiagnostics() {
       <Text style={styles.text}>Нет наблюдений: {summary.unknown}</Text>
       <Text style={styles.text}>Отметки могут устареть и не гарантируют доступность.</Text>
     </View>}
-    <Button title="Обновить" onPress={() => setAttempt(n => n + 1)} />
+    <ActionButton label="Обновить" onPress={() => setAttempt(n => n + 1)} />
   </Screen>;
 }
-const styles = StyleSheet.create({text:{fontSize:16,color:theme.ink,lineHeight:24},panel:{padding:16,gap:8,backgroundColor:theme.white,borderRadius:12}});
+const styles = StyleSheet.create({text:{fontSize:16,color:theme.ink,lineHeight:24},panel:{padding:16,gap:8,backgroundColor:theme.surface,borderRadius:theme.radius,borderWidth:1,borderColor:theme.line}});

@@ -27,12 +27,11 @@ HTTPS закрытого тестового контура, EAS development buil
 ## Проверка подключения (промежуточный шаг)
 Экран «Карта» на первом этапе только читает `/api/spots/` через HTTPS и показывает диагностические счётчики. Неизвестный статус (`updated_at=null`) не считается наблюдением о свободном месте. Укажите адрес закрытого тестового сервера в `app/.env`, не помещайте туда секреты. Пока нет интерактивной карты и мобильной авторизации. Проверка реального сервера требует доступного тестового HTTPS-адреса.
 
-Автономные тесты API-клиента (из корня репозитория, после установки зависимостей app):
+Автономные тесты API-клиента, карты и общих модулей (после установки зависимостей):
 
 ```sh
-BUILD=$(mktemp -d)
-app/node_modules/.bin/tsc app/src/api/spots.ts --strict --target ES2020 --module commonjs --lib ES2020,DOM --outDir "$BUILD"
-MESTO_TEST_BUILD="$BUILD" node --test app/tests/spots.test.cjs
+cd app
+npm run test:unit
 ```
 
 ## Интерактивная карта: переходный мобильный компонент
@@ -42,10 +41,22 @@ WebView не получает нативный JS-мост, не разделя�
 
 Установка: Node.js >=22.13, `cd app`, `npm install`, `npx expo install --check`, `npm run typecheck`, `npx expo start`. Запишите согласованный HTTPS-origin в `app/.env` как `EXPO_PUBLIC_API_URL`. Установку зависимостей и iOS-запуск ещё нужно подтвердить. При несовпадении версии Expo Go используйте совместимую development build. Lockfile создаётся после успешной установки.
 
-Автономные тесты карты (из корня):
+## Перенос фирменной оболочки
+- Светлые цвета, размеры и формы взяты из `static/css/core/mesto.css`, иконки четырёх вкладок — из `frontend/ts/core/util.ts`. Используется `react-native-svg` 15.16.0 (рекомендован для Expo SDK 58: https://docs.expo.dev/versions/v58.0.0/sdk/svg/).
+- Нижняя нативная панель: тёмная капсула, активная вкладка лаймовая; учитываются безопасные отступы устройства. У вкладки карты отдельный нативный заголовок скрыт, так как карта пока открывает старую страницу с её собственным заголовком. Двойная нижняя навигация ещё возможна; потребуется отдельный режим встраивания и проверка на iPhone.
+- Карточки, кнопки и заглушки остальных экранов используют единые токены. Авторизация, аренда, сдача и аккаунт пока не перенесены функционально. Шрифт Onest пока не встроен; используется системный.
+- `npm run test:unit` компилирует чистые TS-модули отдельным конфигом и проверяет API, URL карты и соответствие цветов и названий вкладок. Тесты не проверяют визуальное отображение React Native.
+
+## Проверка сборки на Mac
 
 ```sh
-BUILD=$(mktemp -d)
-app/node_modules/.bin/tsc app/src/api/spots.ts app/src/features/map/navigation.ts --strict --target ES2020 --module commonjs --lib ES2020,DOM --rootDir app/src --outDir "$BUILD"
-MESTO_TEST_BUILD="$BUILD" node --test app/tests/map-navigation.test.cjs
+cd app
+npm install
+npx expo install --check
+npm run test:unit
+npm run typecheck
+npx expo export --platform ios --output-dir dist-ios
+npx expo start
 ```
+
+После успешной установки зависимостей сохранить `app/package-lock.json`. `expo export` проверяет JS-сборку, не создаёт подписанный iOS-бинарник. На реальном iPhone проверить четыре вкладки, читаемость, safe area, жесты и загрузку карты с согласованного тестового HTTPS-origin. Не вводить реальные персональные данные. EAS/TestFlight — отдельный этап.

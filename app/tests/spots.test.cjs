@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { summarizeSpots, spotsUrl, fetchParkingSummary } = require(process.env.MESTO_TEST_BUILD + '/spots.js');
+const { summarizeSpots, spotsUrl, fetchParkingSummary } = require(process.env.MESTO_TEST_BUILD + '/api/spots.js');
 const spot = (id, occupied, updated) => ({type:'Feature', properties:{id, is_occupied:occupied, updated_at:updated}});
 const data = {type:'FeatureCollection',dataset:'canonical-v1',zones:[{}],features:[spot('a',false,null),spot('b',false,'2026-12-01T10:00:00Z'),spot('c',true,'2026-12-01T10:00:00Z')]};
 test('unknown is not counted as observed free', () => assert.deepEqual(summarizeSpots(data),{dataset:'canonical-v1',places:3,zones:1,observedFree:1,observedOccupied:1,unknown:1}));
