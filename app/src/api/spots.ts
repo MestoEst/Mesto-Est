@@ -14,7 +14,9 @@ function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-export function summarizeSpots(value: unknown): ParkingSummary {
+export const OBSERVATION_TTL_MS = 15 * 60 * 1000;
+
+export function summarizeSpots(value: unknown, now = Date.now()): ParkingSummary {
   const data = record(value);
   if (data.type !== 'FeatureCollection' || typeof data.dataset !== 'string' ||
       !Array.isArray(data.features) || !Array.isArray(data.zones)) {
@@ -27,10 +29,11 @@ export function summarizeSpots(value: unknown): ParkingSummary {
     const feature = record(raw);
     const p = record(feature.properties);
     if (feature.type !== 'Feature' || typeof p.id !== 'string' || !p.id || ids.has(p.id) ||
-        typeof p.is_occupied !== 'boolean') throw new Error('Некорректное парковочное место');
+        (p.is_occupied !== null && typeof p.is_occupied !== 'boolean')) throw new Error('Некорректное парковочное место');
     ids.add(p.id);
     result.places++;
-    if (typeof p.updated_at !== 'string' || !Number.isFinite(Date.parse(p.updated_at))) result.unknown++;
+    const observed = typeof p.updated_at === 'string' ? Date.parse(p.updated_at) : NaN;
+    if (p.is_occupied === null || !Number.isFinite(observed) || observed > now || now - observed > OBSERVATION_TTL_MS) result.unknown++;
     else if (p.is_occupied) result.observedOccupied++;
     else result.observedFree++;
   }
