@@ -199,3 +199,77 @@ test('Ответ владельца сохраняет двоеточие в ID 
   assert.equal(h.c.state.incoming[0].status, 'confirmed'); assert.equal(h.emitted.at(-1).detail.id, 'b:9');
   const count = h.emitted.length; h.actions.ans('bad:b:9'); assert.equal(h.emitted.length, count);
 });
+
+test('Устаревший spotId не заменяется единственным местом с тем же номером', () => {
+  const h = setup({ api: { listings: true } });
+  h.login();
+  h.c.zone('z2').bays.length = 0;
+  assert.equal(h.c.ownBay(), null);
+  assert.match(h.c.VIEWS.offer(), /заново выберите место/);
+  h.c.state.user.owner.spotId = null;
+  assert.equal(h.c.ownBay().b.id, 'stable-a');
+});
+
+test('Возврат в аккаунт обновляет объявления, при отказе сохраняет предыдущие', async () => {
+  let failing = false;
+  const h = setup({ api: { listings: true }, respond: () => failing
+    ? { httpStatus: 503, message: 'Сервер недоступен' }
+    : [responseListing({ mine: true })] });
+  h.login();
+  h.c.state.tab = 'account';
+  h.fire('tab', 'account');
+  h.fire('tab', 'account');
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.c.LISTINGS_API.status(), 'loading');
+  await flush();
+  assert.equal(h.c.state.mine[0].id, '9');
+  failing = true;
+  h.fire('tab', 'account');
+  await flush();
+  assert.equal(h.c.LISTINGS_API.status(), 'error');
+  assert.equal(h.c.state.mine[0].id, '9');
+});
+
+test('Сетевой сбой после публикации сверяется со списком сервера', async () => {
+  const h = setup({ api: { listings: true }, respond: req => {
+    if (req.method === 'POST') throw new Error('test network failure');
+    return [responseListing({ mine: true, spot_id: 'stable-b' })];
+  } });
+  h.login();
+  h.c.state.tab = 'offer';
+  h.c.offer.from = h.c.offerToday();
+  h.actions.publish();
+  await flush();
+  assert.deepEqual(h.requests.map(r => r.method), ['POST', 'GET']);
+  assert.equal(h.c.state.mine[0].id, '9');
+  assert.equal(h.c.state.tab, 'rent');
+});
+
+test('Ответ предыдущего аккаунта не завершает новую публикацию и не очищает её форму', async () => {
+  const resolve = [];
+  const h = setup({ api: { listings: true }, respond: () => new Promise(done => resolve.push(done)) });
+  h.login();
+  h.c.state.tab = 'offer';
+  h.c.offer.from = h.c.offerToday();
+  h.actions.publish();
+  h.actions.publish();
+  assert.equal(resolve.length, 1);
+  h.c.state.user = null;
+  h.fire('logout');
+  h.login().id = 2;
+  h.c.offer.from = h.c.offerToday();
+  h.c.offer.hp = '8,50';
+  h.actions.publish();
+  resolve[0](responseListing({ mine: true, spot_id: 'stable-b' }));
+  await flush();
+  assert.equal(h.c.state.tab, 'offer');
+  assert.equal(h.c.state.mine.length, 0);
+  assert.equal(h.c.offer.hp, '8,50');
+  assert.equal(h.c.offer.from, h.c.offerToday());
+  h.actions.publish();
+  assert.equal(resolve.length, 2);
+  resolve[1]({ httpStatus: 400, message: 'Проверьте цену' });
+  await flush();
+  assert.match(h.c.VIEWS.offer(), /Опубликовать/);
+  assert.equal(h.c.offer.hp, '8,50');
+});
