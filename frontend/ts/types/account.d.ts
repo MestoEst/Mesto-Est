@@ -51,6 +51,7 @@ interface MestoOwnerDocumentDescription {
 }
 
 interface MestoPassportResponse {
+  identity_verified?: boolean;
   pid_masked?: string | null;
   passport_masked?: string | null;
 }
@@ -75,6 +76,7 @@ interface MestoUser {
   email: string;
   pid: string | null;
   passport: string | null;
+  identityVerified?: boolean;
   owner?: MestoOwner | null;
 }
 
@@ -93,7 +95,7 @@ interface MestoResponseMappers {
 }
 
 interface MestoOwnerEvent { owner: MestoOwner; }
-interface MestoOwnerDocumentEvent extends MestoOwnerEvent { doc: MestoOwnerDocument; }
+interface MestoOwnerDocumentEvent extends MestoOwnerEvent { doc: MestoOwnerDocument; replaced?: MestoOwnerDocument[]; }
 interface MestoOwnerDocumentRemoveEvent extends MestoOwnerEvent { doc?: MestoOwnerDocument; id: string | null; }
 interface MestoSignupEvent { user: MestoUser; password: string; }
 interface MestoLoginEvent { email: string; password: string; }

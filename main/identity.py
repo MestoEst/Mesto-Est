@@ -51,11 +51,14 @@ def identity_status(profile):
 
 
 @never_cache
-@require_http_methods(["PUT"])
+@require_http_methods(["GET", "PUT"])
 @sensitive_variables()
 def identity_detail(request):
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Войдите в аккаунт"}, status=401)
+    if request.method == "GET":
+        profile = UserProfile.objects.filter(user=request.user).first()
+        return JsonResponse(identity_status(profile))
     try:
         payload = json.loads(request.body)
         pid = payload["pid"]
