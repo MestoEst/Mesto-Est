@@ -19,10 +19,11 @@ function mapCall<K extends keyof MestoMapApi>(name: K, ...args: Parameters<NonNu
 }
 function live(a: string){ return typeof API !== 'undefined' && API.on(a); }
 function ownCall(name: 'card', def: string, context: MestoOwnerContext): string;
-function ownCall(name: 'take', def: null): MestoOwner | null;
+function ownCall(name: 'take', def: null, reset?: boolean): MestoOwner | null;
 function ownCall(name: 'gate', def: string): string;
 function ownCall(name: 'canPublish', def: boolean): boolean;
 function ownCall(name: 'badge', def: string, item: MestoListing): string;
+function ownCall(name: 'redraw', def?: undefined): void;
 function ownCall(name: 'go', def?: undefined): void;
 function ownCall(name: keyof typeof OWN, def?: unknown, ...args: unknown[]): unknown {
   var f = typeof OWN !== 'undefined' ? OWN[name] : undefined;
