@@ -41,7 +41,7 @@ test('Браузер: регистрация владельца, два файл
   await page.locator('[data-own-file="tp"]').setInputFiles(fakeFile('plan.pdf'));
   assert.equal(requests.filter(r => r.url.endsWith('documents/')).length, 0);
   await page.locator('[data-a="signup"]').click();
-  await page.waitForFunction(() => state.user?.owner?.docs.length === 2 && state.user.owner.docs.every(d => d.sid));
+  await page.waitForFunction(() => state.user?.owner?.status === 'pending' && state.user.owner.docs.length === 2 && state.user.owner.docs.every(d => d.sid));
   assert.equal(await page.locator('#own-pl').isDisabled(), true);
   assert.match(await page.locator('#own').innerText(), /На проверке/);
   assert.deepEqual(requests.filter(r => r.url.startsWith('/api/me/owner')).map(r => r.method + ' ' + r.url), [
@@ -75,5 +75,66 @@ test('Браузер: ручное изменение номера, удален
   await page.evaluate(() => { state.gate = '<img src=x onerror="window.unwanted=true">'; render(); });
   assert.equal(await page.locator('#main img').count(), 0);
   assert.ok(requests.some(r => r.method === 'DELETE'));
+  assert.deepEqual(errors, []);
+});
+
+test('Ошибка регистрации сохраняет поля и согласия, пароль очищается', async t => {
+  let finish;
+  const response = new Promise(resolve => { finish = resolve; });
+  const { page, errors, requests } = await open(t, {
+    apiHandler: p => p === '/api/auth/register/' ? response : undefined
+  });
+  await signupFields(page);
+  const consent = page.locator('[data-cons="signup"][data-ck="privacy"]');
+  await consent.uncheck();
+  await page.locator('[data-a="signup"]').click();
+  assert.equal(requests.filter(r => r.url === '/api/auth/register/').length, 0);
+  await consent.check();
+  const sent = page.waitForRequest(request => new URL(request.url()).pathname === '/api/auth/register/');
+  await page.locator('[data-a="signup"]').click();
+  await sent;
+  assert.equal(await page.locator('[data-a="signup"]').isDisabled(), true);
+  await page.locator('[data-a="signup"]').evaluate(button => button.click());
+  finish({ status: 409, body: { error: 'Такая почта уже зарегистрирована' } });
+  await page.waitForFunction(() => !document.querySelector('[data-a="signup"]').disabled);
+  assert.equal(await page.locator('#ac-e').inputValue(), 'test@example.test');
+  assert.equal(await page.locator('#ac-n').inputValue(), 'Анна');
+  assert.equal(await page.locator('#ac-w').inputValue(), '');
+  assert.equal(await page.locator('[data-cons="signup"][data-ck="privacy"]').isChecked(), true);
+  assert.equal(await page.evaluate(() => state.user), null);
+  assert.equal(requests.filter(r => r.url === '/api/auth/register/').length, 1);
+  assert.deepEqual(errors, []);
+});
+
+test('Мобильный кабинет обновляет результат проверки, демо-кнопки не подтверждают владельца', async t => {
+  let status = 'pending';
+  const reason = 'На тестовом документе не указан номер места';
+  const owner = () => ({
+    is_owner: true, status, parking: 'street-test', place: '1', spot_id: 'spot-test', documents: [],
+    reject_reason: status === 'rejected' ? reason : ''
+  });
+  const { page, errors } = await open(t, {
+    loggedIn: true, pathname: '/account?mobile=1&demo=1', ownerFields: owner(),
+    apiHandler: p => p === '/api/me/owner/' ? { body: owner() } : undefined
+  });
+  assert.equal(await page.locator('[data-oa="ok"]').count(), 0);
+  await page.evaluate(() => {
+    const button = document.createElement('button');
+    button.setAttribute('data-oa', 'ok');
+    document.body.append(button);
+    button.click();
+    button.remove();
+  });
+  assert.equal(await page.evaluate(() => state.user.owner.status), 'pending');
+  await page.locator('#nav [data-v="rent"]').evaluate(button => button.click());
+  status = 'verified';
+  await page.locator('#nav [data-v="account"]').evaluate(button => button.click());
+  await page.waitForFunction(() => state.user.owner.status === 'verified');
+  assert.match(await page.locator('#own').innerText(), /Подтверждено/);
+  await page.locator('#nav [data-v="rent"]').evaluate(button => button.click());
+  status = 'rejected';
+  await page.locator('#nav [data-v="account"]').evaluate(button => button.click());
+  await page.waitForFunction(() => state.user.owner.status === 'rejected');
+  assert.ok((await page.locator('#own').innerText()).includes(reason));
   assert.deepEqual(errors, []);
 });

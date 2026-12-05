@@ -183,7 +183,9 @@ for (const [name, reply] of [['сетевая ошибка', 'network'], ['пу�
   });
 }
 test('Удаление отправляется только для документа с серверным ID', async () => {
-  const h = setup(); h.login(); h.fire('owner-doc-remove', { doc: { id: 'f1' } }); h.fire('owner-doc-remove', { doc: { id: 's5', sid: 5 } }); await flush();
+  const h = setup(); const owner = h.login().owner;
+  h.fire('owner-doc-remove', { owner, doc: { id: 'f1' } });
+  h.fire('owner-doc-remove', { owner, doc: { id: 's5', sid: 5 } }); await flush();
   assert.equal(h.requests.length, 1); assert.equal(h.requests[0].method, 'DELETE'); assert.equal(h.requests[0].url, '/api/me/owner/documents/5/');
 });
 test('При регистрации поля и документы отправляются последовательно, затем submit', async () => {

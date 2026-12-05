@@ -84,6 +84,17 @@ var OWN = (function(){
         (nums.length > 1 ? 'от '+nums[0]+' до '+nums[nums.length-1] : nums[0])+'.';
     }
 
+    if(serverOwner()){
+      const matches = (street(o.parking)?.zones || []).flatMap(id =>
+        (zone(id)?.bays || []).filter(bay => bay.num === Number(v)));
+      if(o.spotId && matches.length && !matches.some(bay => bay.id === o.spotId)){
+        return 'Место изменилось. Выберите его заново на карте.';
+      }
+      if(!o.spotId && matches.length > 1){
+        return 'У нескольких мест такой номер. Укажите своё место на карте.';
+      }
+    }
+
     return '';
   }
 
@@ -220,13 +231,16 @@ var OWN = (function(){
 
     if(ctx === 'account'){
       if(o.status === 'draft' || o.status === 'rejected' || o.status === 'none'){
+        if(live('owner')){
+          h += '<button type="button" class="chip" data-oa="save">Сохранить данные места</button>';
+        }
         h += '<div style="margin-top:12px">'+consentHtml('owner', ['privacy'])+'</div>' +
           '<button type="button" class="cta" style="margin-top:4px" data-oa="submit">Отправить на проверку</button>' +
           (complete(o) ? '' :
             '<p class="hint">Нужно: номер места, документ на место и технический паспорт.</p>');
       }
 
-      if(o.status === 'pending' && /[?&]demo\b/.test(location.search)){
+      if(o.status === 'pending' && !serverOwner() && /[?&]demo\b/.test(location.search)){
         h += '<div class="demobox"><span class="muted sm">Демо: админки пока нет, исход проверки можно сыграть самой.</span><div class="two">'+
           '<button type="button" class="chip" data-oa="ok">Подтвердить</button>'+
           '<button type="button" class="chip" data-oa="no">Отклонить</button></div></div>';
@@ -269,9 +283,13 @@ var OWN = (function(){
       '<button type="button" class="cta dark" style="margin-top:10px;min-height:48px;font-size:15px" data-oa="go">Указать и приложить документы</button></div>';
   }
 
+  function serverOwner(): boolean {
+    return live('owner') || live('listings');
+  }
+
   function canPublish(){
     var o = get();
-    return !!(state.user && o.on && (o.status === 'pending' || o.status === 'verified'));
+    return !!(state.user && o.on && (o.status === 'verified' || (!serverOwner() && o.status === 'pending')));
   }
 
   function listingBadge(l: MestoListing): string{
@@ -293,9 +311,9 @@ var OWN = (function(){
   }
 
   /* При регистрации забираем то, что гость успел заполнить */
-  function take(): MestoOwner{
-    var o = draft;
-    draft = fresh();
+  function take(reset = true): MestoOwner{
+    var o = reset ? draft : {...draft, docs:[...draft.docs]};
+    if(reset) draft = fresh();
 
     if(o.on){
       if(complete(o)){
@@ -313,6 +331,7 @@ var OWN = (function(){
     state.tab = 'account';
     state.gate = '';
     render(true);
+    if(state.user) emit('tab', 'account');
 
     var el = document.getElementById('own');
     if(el && el.scrollIntoView) el.scrollIntoView({block:'center'});
@@ -331,11 +350,8 @@ var OWN = (function(){
       return false;
     }
 
-    if(kind !== 'other'){
-      o.docs = o.docs.filter(function(d){
-        return d.kind !== kind;
-      });
-    }
+    const replaced = kind === 'other' ? [] : o.docs.filter(d => d.kind === kind);
+    o.docs = o.docs.filter(d => !replaced.includes(d));
 
     var d = {
       id:'f'+(seq++),
@@ -347,7 +363,7 @@ var OWN = (function(){
 
     o.docs.push(d);
     touch(o);
-    emit('owner-doc', {doc:d, owner:o});
+    emit('owner-doc', {doc:d, owner:o, replaced:replaced.filter(doc => doc.sid)});
 
     return true;
   }
@@ -384,6 +400,15 @@ var OWN = (function(){
       redraw();
     }
 
+    else if(a === 'save' && live('owner') && state.user){
+      const error = placeErr(o);
+      if(error){ toast(error); return; }
+      if(!o.place.trim() || (o.parking === 'other' && !o.addr.trim())){
+        toast('Укажите адрес и номер места'); return;
+      }
+      emit('owner-save', {owner:o});
+    }
+
     else if(a === 'submit'){
       if(!complete(o)){
         toast(
@@ -404,7 +429,12 @@ var OWN = (function(){
         return;
       }
 
-      /* Мгновенно меняем статус в интерфейсе */
+      if(live('owner') && state.user){
+        emit('owner-submit', {owner:o});
+        return;
+      }
+
+      /* Статус деморежима хранится только в памяти. */
       o.status = 'pending';
       o.sentAt = stamp();
       o.reason = '';
@@ -418,7 +448,7 @@ var OWN = (function(){
       toast('Отправили на проверку');
     }
 
-    else if(a === 'ok'){
+    else if(a === 'ok' && !serverOwner()){
       o.status = 'verified';
       o.reason = '';
       emit('owner-demo', {status:'verified'});
@@ -426,7 +456,7 @@ var OWN = (function(){
       toast('Подтверждено. Можно сдавать место');
     }
 
-    else if(a === 'no'){
+    else if(a === 'no' && !serverOwner()){
       o.status = 'rejected';
       o.reason = 'Не виден номер места на документе.';
       emit('owner-demo', {status:'rejected'});
@@ -505,6 +535,7 @@ var OWN = (function(){
   }
 
   return {
+    redraw:redraw,
     setPlace:setPlace,
     placeErr:placeErr,
     card:card,

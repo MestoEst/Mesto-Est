@@ -93,8 +93,10 @@ function syncUrl(fromRoute?: boolean){
 }
 window.addEventListener('popstate', function(){
   if(!ROUTER.on) return;
+  const previous = state.tab;
   readPath(); ROUTER.tab = state.tab;
   closeModal(); render(true, true);
+  if(previous !== state.tab) emit('tab', state.tab);
 });
 document.addEventListener('mesto:session', function(){
   ROUTER.ready = true;

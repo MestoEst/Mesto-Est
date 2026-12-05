@@ -1,6 +1,6 @@
 /* Место есть: объявления, бронирования и копии договоров.
    Запросы выполняются только при включённых флагах listings, bookings, contracts. */
-(function(){
+var LISTINGS_API = (function(){
   var on = API.on, ev = API.ev, soft = API.soft, say = API.say, repaint = API.repaint, n2 = API.n2;
 
   function price(value: number | string | null | undefined): number | undefined {
@@ -23,16 +23,48 @@
 
   let listingRevision = 0, bookingRevision = 0;
 
-  function loadListings(): void {
-    const user = state.user, revision = ++listingRevision;
-    API.get<MestoListingResponse[]>('/api/listings/').then(function(list){
-      if(state.user !== user || revision !== listingRevision) return;
-      var all = (list || []).map(mapListing);
-      DISTRICT.listings = all.filter(function(l){ return !l.mine; });
-      state.mine = all.filter(function(l){ return l.mine; });
-      if(state.tab === 'rent' || state.tab === 'map') repaint();
-    }).catch(soft);
+  let listingLoad: {user: MestoUser | null; revision: number; request: Promise<boolean>} | null = null;
+  let listingStatus: 'loading' | 'ready' | 'error' = 'loading';
+  const uncertain = new WeakMap<MestoUser, Set<string>>();
+
+  function repaintListings(): void {
+    if (state.tab === 'account') {
+      const section = $('#account-listings');
+      if (section) section.innerHTML = accountListings();
+    } else if (state.tab === 'offer' || state.tab === 'rent' || state.tab === 'map') {
+      repaint();
+    }
   }
+
+  function loadListings(): Promise<boolean> {
+    const user = state.user;
+    if (listingLoad?.user === user && listingLoad.revision === listingRevision) return listingLoad.request;
+    const revision = ++listingRevision;
+    listingStatus = 'loading';
+    if (state.tab === 'account') repaintListings();
+    const request = API.get<MestoListingResponse[]>('/api/listings/').then(function(list){
+      if (state.user !== user || revision !== listingRevision) return false;
+      if (!Array.isArray(list)) throw new Error('Сервер не вернул объявления');
+      const all = list.map(mapListing);
+      DISTRICT.listings = all.filter(l => !l.mine);
+      state.mine = all.filter(l => l.mine);
+      listingStatus = 'ready';
+      repaintListings();
+      return true;
+    }).catch(function(error: unknown) {
+      if (state.user === user && revision === listingRevision) {
+        listingStatus = 'error';
+        repaintListings();
+        soft(error);
+      }
+      return false;
+    }).finally(function() {
+      if (listingLoad?.request === request) listingLoad = null;
+    });
+    listingLoad = {user, revision, request};
+    return request;
+  }
+
   function loadBookings(): void {
     const user = state.user;
     if(!user) return;
@@ -41,39 +73,78 @@
       if(state.user !== user || revision !== bookingRevision) return;
       const mine = (j?.mine || []).map(mapBooking), incoming = (j?.incoming || []).map(mapBooking);
       state.bookings = mine; state.incoming = incoming;
-      if(state.tab === 'rent' || state.tab === 'account') repaint();
+      if(state.tab === 'rent') repaint();
+      if(state.tab === 'account'){
+        const incoming = $('#account-bookings');
+        if(incoming) incoming.innerHTML = accountBookings();
+      }
     }).catch(soft);
   }
 
   ev('session', function(){ if(on('listings')) loadListings(); if(on('bookings')) loadBookings(); });
   ev<string>('tab', function(tab){
-    if(tab === 'rent' && on('listings')) loadListings();
+    if((tab === 'rent' || tab === 'account' || tab === 'offer') && on('listings')) loadListings();
     if((tab === 'rent' || tab === 'account') && on('bookings')) loadBookings();
   });
   ev('logout', function(){
     state.incoming = [];
-    if(on('listings')) DISTRICT.listings = [];
+    if(on('listings')){
+      listingRevision++;
+      listingLoad = null;
+      listingStatus = 'loading';
+      DISTRICT.listings = [];
+    }
   });
 
-  ev<MestoPublishEvent>('publish', function(d){
-    if(!on('listings')) return;
+  ev<MestoPublishEvent>('publish', async function(d){
     const user = state.user;
-    var l = d.listing, o = d.offer;
-    API.post<MestoListingResponse>('/api/listings/', {
-      spot_id:o.spotId, zone:o.zone, date_from:o.from, date_to:o.to || o.from,
-      all_day:!!o.allDay, time_from:o.allDay ? null : o.t1, time_to:o.allDay ? null : o.t2,
-      free:!!o.free, hour_price:o.hour ? n2(o.hp) : null, day_price:o.day ? n2(o.dp) : null,
-      month_price:o.month ? n2(o.mp) : null, ev:!!o.ev, place_no:o.num, when_text:l.whenText
-    }).then(function(j){
-      if(state.user !== user) return;
-      var s = mapListing(j), i = state.mine.indexOf(l);
+    if(!on('listings') || !user) return;
+    const l = d.listing, o = d.offer;
+    const pending = uncertain.get(user) || new Set<string>();
+    uncertain.set(user, pending);
+    let ok = false;
+
+    async function reconcile(): Promise<boolean> {
+      if (!await loadListings() || state.user !== user) return false;
+      pending.delete(o.spotId);
+      return state.mine.some(listing => listing.spotId === o.spotId);
+    }
+
+    try {
+      if (pending.has(o.spotId)) {
+        ok = await reconcile();
+        if (state.user !== user || ok) return;
+        if (pending.has(o.spotId)) throw new Error('Не удалось проверить прошлую публикацию. Повторите после восстановления связи.');
+      }
+      const j = await API.post<MestoListingResponse>('/api/listings/', {
+        spot_id:o.spotId, zone:o.zone, date_from:o.from, date_to:o.to || o.from,
+        all_day:!!o.allDay, time_from:o.allDay ? null : o.t1, time_to:o.allDay ? null : o.t2,
+        free:!!o.free, hour_price:o.hour ? n2(o.hp) : null, day_price:o.day ? n2(o.dp) : null,
+        month_price:o.month ? n2(o.mp) : null, ev:!!o.ev, place_no:o.num, when_text:l.whenText
+      });
+      if (state.user !== user) return;
+      if (!j?.id || !j.mine || j.spot_id !== o.spotId) throw new Error('Сервер не подтвердил публикацию');
+      const saved = mapListing(j);
       listingRevision++;
-      if(i >= 0) state.mine[i] = s; else state.mine.unshift(s); repaint();
-      d.done?.(true);
-    }).catch(function(e: unknown){
-      if(state.user !== user) return;
-      var i = state.mine.indexOf(l); if(i >= 0) state.mine.splice(i, 1); repaint(); say(e); d.done?.(false);
-    });
+      listingStatus = 'ready';
+      state.mine = [saved, ...state.mine.filter(item => item !== l && item.id !== saved.id)];
+      repaintListings();
+      ok = true;
+    } catch (error) {
+      if (state.user !== user) return;
+      state.mine = state.mine.filter(item => item !== l);
+      const status = (error as Partial<MestoApiError>).status;
+      if (!status || status >= 500) {
+        pending.add(o.spotId);
+        ok = await reconcile();
+      } else if (status === 409) {
+        // Preserve the actual server reason, including a missing identity number.
+        await loadListings();
+      }
+      if (!ok && state.user === user) say(error);
+    } finally {
+      d.done?.(ok);
+    }
   });
 
   ev<MestoBookEvent>('book', function(d){
@@ -118,4 +189,5 @@
       toast(s.status === 'confirmed' ? 'Бронь подтверждена' : 'Запрос отклонён');
     }).catch(function(e: unknown){ if(state.user === user){ say(e); loadBookings(); } });
   });
+  return {status: () => listingStatus};
 })();

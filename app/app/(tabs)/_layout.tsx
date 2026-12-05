@@ -12,8 +12,9 @@ export default function TabLayout() {
   const tab = tabFromPath(usePathname());
   const [revision, setRevision] = useState(0);
   function select(next: TabName) {
+    if (next === tab) return; // Do not reload a form on a repeated tab tap.
     setRevision(n => n + 1);
-    if (next !== tab) router.replace(nativeTabPath(next));
+    router.replace(nativeTabPath(next));
   }
   return <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={styles.page}>
     <LegacyPortal tab={tab} revision={revision} onRoute={next => {

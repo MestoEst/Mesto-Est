@@ -3,9 +3,11 @@ import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-nativ
 import { WebView } from 'react-native-webview';
 import { ActionButton } from '../../ui/ActionButton';
 import ParkingDiagnostics from '../map/ParkingDiagnostics';
-import { allowLegacyNavigation, canFinishNavigation, legacyPageTab, legacyPageUrl, routeBridge, routeFromMessage } from '../map/navigation';
+import { allowLegacyNavigation, canFinishNavigation, isCurrentNavigation, legacyPageTab, legacyPageUrl, routeBridge, routeFromMessage } from '../map/navigation';
 import type { TabName } from '../../tabs';
 import { theme } from '../../theme';
+
+const LOAD_TIMEOUT_MS = 20000;
 
 interface Props {
   tab: TabName;
@@ -25,24 +27,61 @@ export function LegacyPortal({ tab, revision, onRoute }: Props) {
   const active = useRef<TabName>(tab);
   const pending = useRef<TabName | null>(tab);
   const previousRevision = useRef(revision);
-  const [source, setSource] = useState<{ uri: string } | null>(() => requested ? { uri: requested } : null);
+  const attempt = useRef(1);
+  const [source, setSource] = useState<{ uri: string } | null>(() => requested ? { uri: legacyPageUrl(base, tab, attempt.current) } : null);
+  const currentSource = useRef(source?.uri ?? '');
+  const failed = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState(false);
+  const [processRevision, setProcessRevision] = useState(0);
+  const processLost = useRef(false);
+
+  function clearDeadline() {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  }
+  function fail(message: string) {
+    clearDeadline();
+    failed.current = true;
+    setError(message);
+  }
+  function startDeadline(uri: string) {
+    clearDeadline();
+    timer.current = setTimeout(() => {
+      if (currentSource.current === uri && pending.current !== null) {
+        fail('Сервер не ответил вовремя. Повторите загрузку.');
+        web.current?.stopLoading();
+      }
+    }, LOAD_TIMEOUT_MS);
+  }
+  function navigate(next: TabName) {
+    const uri = legacyPageUrl(base, next, ++attempt.current);
+    currentSource.current = uri;
+    active.current = next;
+    pending.current = next;
+    failed.current = false;
+    setError(null);
+    setDiagnostics(false);
+    setSource({ uri });
+    startDeadline(uri);
+    if (processLost.current) {
+      processLost.current = false;
+      setProcessRevision(n => n + 1);
+    }
+  }
+
+  useEffect(() => {
+    if (currentSource.current && pending.current !== null) startDeadline(currentSource.current);
+    return clearDeadline;
+  }, []);
 
   useEffect(() => {
     const explicit = previousRevision.current !== revision;
     previousRevision.current = revision;
     if (!requested || (!explicit && active.current === tab)) return;
-    active.current = tab;
-    pending.current = tab;
-    setError(null);
-    setDiagnostics(false);
-    if (source?.uri === requested) {
-      // A History API transition may have changed the page without changing source.
-      // Return to the tab's canonical URL without remounting the cookie store.
-      web.current?.injectJavaScript(`window.location.replace(${JSON.stringify(requested)}); true;`);
-    } else setSource({ uri: requested });
-  }, [tab, revision, requested, source?.uri]);
+    navigate(tab);
+  }, [tab, revision, requested]);
 
   function acceptRoute(next: TabName) {
     active.current = next;
@@ -50,11 +89,11 @@ export function LegacyPortal({ tab, revision, onRoute }: Props) {
     if (next !== 'index') setDiagnostics(false);
   }
   function retry() {
-    setError(null);
-    setDiagnostics(false);
-    pending.current = tab;
-    if (requested && source?.uri !== requested) setSource({ uri: requested });
-    else web.current?.reload();
+    if (requested) navigate(tab);
+  }
+  function processTerminated() {
+    processLost.current = true;
+    fail('Мобильная страница остановлена системой. Повторите загрузку; может потребоваться снова войти.');
   }
   if (configError) return <View style={styles.failure}><Text accessibilityRole="alert" style={styles.error}>{configError}</Text></View>;
   if (Platform.OS === 'web') return <View style={styles.failure}><Text style={styles.note}>Для браузера используйте существующую веб-версию Django. Эта оболочка предназначена для iOS и Android.</Text></View>;
@@ -67,7 +106,7 @@ export function LegacyPortal({ tab, revision, onRoute }: Props) {
     {diagnostics && <View style={styles.content}><ParkingDiagnostics /></View>}
     {error && !diagnostics && <View style={styles.failure}><Text accessibilityRole="alert" style={styles.error}>{error}</Text><ActionButton label="Повторить" onPress={retry} /></View>}
     <View style={[styles.content, (diagnostics || error) && styles.hidden]}>
-      <WebView ref={web} style={styles.web} source={source}
+      <WebView key={processRevision} ref={web} style={styles.web} source={source}
         originWhitelist={['*']}
         onShouldStartLoadWithRequest={request => allowLegacyNavigation(request.url, source.uri)}
         javaScriptEnabled domStorageEnabled incognito cacheEnabled={false} sharedCookiesEnabled={false}
@@ -75,19 +114,23 @@ export function LegacyPortal({ tab, revision, onRoute }: Props) {
         setSupportMultipleWindows={false} javaScriptCanOpenWindowsAutomatically={false}
         startInLoadingState renderLoading={() => <View style={styles.loading}><ActivityIndicator accessibilityLabel="Загрузка" /></View>}
         onLoad={event => {
-          const next = legacyPageTab(event.nativeEvent.url, source.uri);
+          if (failed.current || !isCurrentNavigation(event.nativeEvent.url, currentSource.current, pending.current === null)) return;
+          const next = legacyPageTab(event.nativeEvent.url, currentSource.current);
           if (!next || !canFinishNavigation(pending.current, next)) return;
           pending.current = null;
+          clearDeadline();
           acceptRoute(next);
-          web.current?.injectJavaScript(routeBridge(source.uri));
+          web.current?.injectJavaScript(routeBridge(currentSource.current));
         }}
         onMessage={event => {
-          if (pending.current !== null) return;
-          const next = routeFromMessage(event.nativeEvent.data, event.nativeEvent.url, source.uri);
+          if (failed.current || pending.current !== null) return;
+          const next = routeFromMessage(event.nativeEvent.data, event.nativeEvent.url, currentSource.current);
           if (next) acceptRoute(next);
         }}
-        onError={() => setError('Не удалось открыть приложение. Проверьте сеть и HTTPS-адрес тестового сервера.')}
-        onHttpError={event => { if (allowLegacyNavigation(event.nativeEvent.url, source.uri)) setError(`Сервер: HTTP ${event.nativeEvent.statusCode}`); }} />
+        onError={event => { if (isCurrentNavigation(event.nativeEvent.url, currentSource.current, pending.current === null)) fail('Не удалось открыть приложение. Проверьте сеть и HTTPS-адрес тестового сервера.'); }}
+        onHttpError={event => { if (isCurrentNavigation(event.nativeEvent.url, currentSource.current, pending.current === null)) fail(`Сервер: HTTP ${event.nativeEvent.statusCode}`); }}
+        onContentProcessDidTerminate={processTerminated}
+        onRenderProcessGone={processTerminated} />
     </View>
   </View>;
 }

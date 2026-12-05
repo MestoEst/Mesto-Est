@@ -22,14 +22,18 @@ var AUTH = (function(){
       '<div class="field"><label class="lbl" for="lg-w">Пароль</label><input id="lg-w" type="password" autocomplete="current-password"></div>' +
       '<button type="button" class="cta"'+A('login')+'>Войти</button>'  + '</section>';
   }
+  let signupDraft: Omit<MestoSignupFields, 'password'> | null = null;
+  function signupValue(field: keyof NonNullable<typeof signupDraft>): string {
+    return ' value="' + esc(signupDraft?.[field] || '') + '"';
+  }
   function signupCard(){
-    return '<section class="card"><div class="field"><label class="lbl" for="ac-s">Фамилия</label><input id="ac-s" type="text" autocomplete="family-name"></div>' +
-      '<div class="two"><div class="field"><label class="lbl" for="ac-n">Имя</label><input id="ac-n" type="text" autocomplete="given-name"></div><div class="field"><label class="lbl" for="ac-o">Отчество</label><input id="ac-o" type="text" autocomplete="additional-name"></div></div>' +
-      '<div class="field"><label class="lbl" for="ac-p">Телефон</label><input id="ac-p" type="tel" placeholder="+375" autocomplete="tel"></div>' +
-      '<div class="field"><label class="lbl" for="ac-e">Электронная почта</label><input id="ac-e" type="text" inputmode="email" placeholder="name@mail.by" autocomplete="email"></div>' +
+    return '<section class="card"><div class="field"><label class="lbl" for="ac-s">Фамилия</label><input id="ac-s" type="text" autocomplete="family-name"'+signupValue('surname')+'></div>' +
+      '<div class="two"><div class="field"><label class="lbl" for="ac-n">Имя</label><input id="ac-n" type="text" autocomplete="given-name"'+signupValue('name')+'></div><div class="field"><label class="lbl" for="ac-o">Отчество</label><input id="ac-o" type="text" autocomplete="additional-name"'+signupValue('patr')+'></div></div>' +
+      '<div class="field"><label class="lbl" for="ac-p">Телефон</label><input id="ac-p" type="tel" placeholder="+375" autocomplete="tel"'+signupValue('phone')+'></div>' +
+      '<div class="field"><label class="lbl" for="ac-e">Электронная почта</label><input id="ac-e" type="text" inputmode="email" placeholder="name@mail.by" autocomplete="email"'+signupValue('email')+'></div>' +
       '<div class="field"><label class="lbl" for="ac-w">Пароль</label><input id="ac-w" type="password" placeholder="От 6 знаков" autocomplete="new-password"></div>' +
       ownCall('card','','signup') +
-      consentHtml('signup', SIGNUP_DOCS) + '<button type="button" class="cta" style="margin-top:6px"'+A('signup')+'>Создать аккаунт</button></section>';
+      consentHtml('signup', SIGNUP_DOCS) + '<button type="button" class="cta" style="margin-top:6px"'+A('signup')+(authOperation === 'signup' ? ' disabled aria-busy="true">Создаём аккаунт…' : '>Создать аккаунт')+'</button></section>';
   }
   function passportCard(){
     const serverBooking = on('bookings');
@@ -80,6 +84,8 @@ var AUTH = (function(){
   }
   function clearSession(): void {
     state.user = null; state.bookings = []; state.mine = []; state.gate = '';
+    signupDraft = null;
+    state.accepted = {}; state.cons = {};
     emit('logout'); render(true); toast('Вы вышли');
   }
   function requestLogout(): void {
@@ -99,10 +105,10 @@ var AUTH = (function(){
     if(!authAvailable()) return;
     var f = {name:inputValue('#ac-n').trim(), surname:inputValue('#ac-s').trim(), patr:inputValue('#ac-o').trim(), phone:inputValue('#ac-p').trim(), email:inputValue('#ac-e').trim(), password:inputValue('#ac-w')};
     var err = checkSignup(f) || consentCheck('signup', SIGNUP_DOCS); if(err){ toast(err); return; }
-    consentReset('signup');
-    const user: MestoUser = {name:f.name, surname:f.surname, patr:f.patr, phone:f.phone, email:f.email, pid:null, passport:null, owner:ownCall('take', null)};
+    const user: MestoUser = {name:f.name, surname:f.surname, patr:f.patr, phone:f.phone, email:f.email, pid:null, passport:null, owner:ownCall('take', null, !on('auth'))};
     state.gate = '';
     if(on('auth')){ emit('signup', {user, password:f.password}); return; }
+    consentReset('signup');
     state.user = user; emit('signup', {user, password:f.password});
     render(true); toast('Аккаунт создан');
   });
@@ -135,12 +141,12 @@ var AUTH = (function(){
   /* ответ сервера → то, что понимает интерфейс (имена полей см. docs/API.md) */
   function mapUser(j: MestoUserResponse): MestoUser{
     return {id:j.id, name:j.name, surname:j.surname, patr:j.patronymic || '', phone:j.phone, email:j.email,
-      pid:j.passport_set ? (j.pid_masked || '•••••••••••••') : null, passport:j.passport_masked || null,
+      pid:j.passport_set ? (j.pid_masked || '•••••••••••••') : null, passport:j.passport_masked || null, identityVerified:j.identity_verified === true,
       owner:API.map.owner ? API.map.owner(j.owner) : undefined};
   }
   /* человек вошёл: кладём его в state и сообщаем остальным модулям («session»), что можно грузить его данные */
   function setUser(j: MestoUserResponse | null, owner?: MestoOwner | null): void{
-    if(!j) throw new Error('Сервер не вернул данные аккаунта');
+    if(!j?.id) throw new Error('Сервер не вернул данные аккаунта');
     state.user = mapUser(j); if(owner) state.user.owner = owner;
     state.gate = ''; announceSession(); render(true);
   }
@@ -158,15 +164,26 @@ var AUTH = (function(){
   ev<MestoSignupEvent>('signup', function(d){
     if(!on('auth') || !beginAuth('signup')) return;
     var u = d.user, own = u.owner, mine = (own && own.on) ? own : null;
+    signupDraft = {name:u.name, surname:u.surname, patr:u.patr, phone:u.phone, email:u.email};
+    render();
     API.post<MestoUserResponse>('/api/auth/register/', {surname:u.surname, name:u.name, patronymic:u.patr, phone:u.phone, email:u.email, password:d.password}).then(function(j){
+      if(!j?.id) throw new Error('Сервер не вернул данные аккаунта');
+      signupDraft = null;
+      ownCall('take', null);
+      consentReset('signup');
+      const submit = mine?.status === 'pending';
+      if(mine && submit) { mine.status = 'draft'; mine.sentAt = ''; }
       setUser(j, mine);
       if(!queuedLogout){
-        if(mine) emit('registered', {owner:mine});                  /* документы владельца отправит api/owner.js */
+        if(mine) emit('registered', {owner:mine, submit});                  /* документы владельца отправит api/owner.js */
         toast('Аккаунт создан');
       }
     }).catch(function(e: unknown){
-      state.authMode = 'new'; state.gate = e instanceof Error ? e.message : 'Не удалось создать аккаунт'; render(true); say(e);
-    }).finally(finishAuth);
+      state.authMode = 'new'; state.gate = e instanceof Error ? e.message : 'Не удалось создать аккаунт'; say(e);
+    }).finally(function(){
+      finishAuth();
+      if(!state.user && state.tab === 'account' && state.authMode === 'new') render();
+    });
   });
   ev<MestoLoginEvent>('login', function(d){
     if(!on('auth') || !beginAuth('login')) return;
@@ -181,6 +198,7 @@ var AUTH = (function(){
       if(state.user !== user) return;
       if(!j) throw new Error('Сервер не вернул паспортные данные');
       user.pid = j.pid_masked || (serverBooking ? null : user.pid);
+      user.identityVerified = j.identity_verified === true;
       user.passport = j.passport_masked || (serverBooking ? null : user.passport);
       if(serverBooking){ state.gate = ''; toast('Идентификационный номер сохранён'); }
       render();

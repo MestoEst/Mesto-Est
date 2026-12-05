@@ -5,11 +5,15 @@ const legacyPaths: Record<TabName, string> = {
   index: '/map', rent: '/rent', offer: '/offer', account: '/account',
 };
 
-export function legacyPageUrl(base: string | undefined, tab: TabName): string {
+export function legacyPageUrl(base: string | undefined, tab: TabName, attempt?: number): string {
   const api = new URL(spotsUrl(base));
   const page = new URL(legacyPaths[tab], api.origin);
   page.searchParams.set('mobile', '1');
   if (tab === 'index') page.searchParams.set('map', 'flat');
+  if (attempt !== undefined) {
+    if (!Number.isSafeInteger(attempt) || attempt < 1) throw new Error('Некорректная попытка навигации');
+    page.searchParams.set('nav', String(attempt));
+  }
   return page.toString();
 }
 
@@ -33,9 +37,11 @@ export function legacyPageTab(candidate: string, initialUrl: string): TabName | 
     }
     if (next.searchParams.getAll('mobile').length !== 1 || next.searchParams.get('mobile') !== '1') return null;
     for (const [key, value] of next.searchParams) {
-      if (key !== 'mobile' && (key !== 'map' || !['flat', 'soft', 'osm'].includes(value))) return null;
+      if (key === 'nav') {
+        if (!/^[1-9]\d{0,15}$/.test(value) || !Number.isSafeInteger(Number(value))) return null;
+      } else if (key !== 'mobile' && (key !== 'map' || !['flat', 'soft', 'osm'].includes(value))) return null;
     }
-    if (next.searchParams.getAll('map').length > 1) return null;
+    if (next.searchParams.getAll('map').length > 1 || next.searchParams.getAll('nav').length > 1) return null;
     if (path === '/map') return 'index';
     if (path === '/rent') return 'rent';
     if (path === '/offer') return 'offer';
@@ -49,14 +55,27 @@ export function allowLegacyNavigation(candidate: string, initialUrl: string): bo
 }
 
 export function routeFromMessage(data: string, eventUrl: string, initialUrl: string): TabName | null {
-  if (typeof data !== 'string' || data.length > 512 || !allowLegacyNavigation(eventUrl, initialUrl)) return null;
+  if (typeof data !== 'string' || data.length > 512 || !isCurrentNavigation(eventUrl, initialUrl, true)) return null;
   try {
     const message = JSON.parse(data);
     if (!message || typeof message !== 'object' || Object.keys(message).length !== 2 ||
         message.kind !== 'mesto-route' || typeof message.path !== 'string' ||
         !message.path.startsWith('/') || message.path.startsWith('//')) return null;
-    return legacyPageTab(new URL(message.path, initialUrl).toString(), initialUrl);
+    const target = new URL(message.path, initialUrl).toString();
+    return isCurrentNavigation(target, initialUrl, true) ? legacyPageTab(target, initialUrl) : null;
   } catch { return null; }
+}
+
+// A non-secret attempt number travels with the embedded SPA URL. History API
+// preserves the query, so callbacks from superseded full-page loads can be ignored.
+// Agreements use separate, existing server URLs without the marker. Accept these
+// only outside a pending native navigation; authorization remains with Django.
+export function isCurrentNavigation(candidate: string, initialUrl: string, allowAgreement = false): boolean {
+  if (!allowLegacyNavigation(candidate, initialUrl)) return false;
+  const next = new URL(candidate);
+  const initial = new URL(initialUrl);
+  if (/^\/bookings\/[1-9]\d*\/agreement\/?$/.test(next.pathname)) return allowAgreement;
+  return next.searchParams.get('nav') === initial.searchParams.get('nav');
 }
 
 // Read-only routing bridge: no identity, cookies, tokens, passwords or native actions.

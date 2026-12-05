@@ -4,9 +4,29 @@
 /* формат аренды выбирается один: бесплатно, почасово, посуточно или помесячно */
 var LIMITS: {hour: [number, number]; day?: [number, number]; month?: [number, number]; free?: undefined} = {hour:[1, 25]};      /* лимит цены, белорусских рублей (BYN, на экране «Br»): час от 1 до 25. Диапазон задаёт платформа */
 var PRICE_KEYS: Record<Exclude<MestoRentalFormat, 'free'>, MestoPriceKey> = {hour:'hp', day:'dp', month:'mp'};
-var publishingUser: MestoUser | null = null;
+let publication: {user: MestoUser} | null = null;
 var PUB_DOCS = ['terms', 'offer', 'privacy'];
-var offer: MestoOfferDraft = (function(){ var z = zone(defSel()) || {street:'',id:''}; return {street:z.street, zone:z.id, spotId:null, spot:1, from:null, to:null, cm:{y:today0.getFullYear(), m:today0.getMonth()}, allDay:true, t1:'09:00', t2:'18:00', fmt:'hour', hp:'3', dp:'15', mp:'180', ev:false, own:false}; })();
+function newOffer(): MestoOfferDraft {
+  const z = zone(defSel());
+  const today = pdate(offerToday());
+  return {street:z?.street || '', zone:z?.id || '', spotId:null, spot:1, from:null, to:null,
+    cm:{y:today.getFullYear(), m:today.getMonth()}, allDay:true, t1:'09:00', t2:'18:00',
+    fmt:'hour', hp:'3', dp:'15', mp:'180', ev:false, own:false};
+}
+function offerToday(): string {
+  if(!live('listings')) return ymd(new Date());
+  // Match Django's TIME_ZONE when checking availability, regardless of phone locale.
+  const parts = new Intl.DateTimeFormat('en', {timeZone:'Europe/Moscow', year:'numeric', month:'2-digit', day:'2-digit'})
+    .formatToParts(new Date());
+  return ['year', 'month', 'day'].map(key => parts.find(part => part.type === key)?.value).join('-');
+}
+var offer = newOffer();
+
+API.ev('logout', function(){
+  publication = null;
+  offer = newOffer();
+  consentReset('publish');
+});
 function selectOfferBay(z: MestoZone | undefined,id: MestoSpotId | null): void{
   if(!z || !z.bays.length)return;
   var b=z.bays.find(function(b){return b.id===id;})||z.bays[0];
@@ -27,8 +47,8 @@ function ownBay(): MestoOwnedBay | null{
       matches.push({z:z, b:b});
     });
   });
-  return matches.find(m => m.b.id === o.spotId) ||
-    (matches.length === 1 || !live('listings') ? matches[0] || null : null);
+  if(o.spotId) return matches.find(m => m.b.id === o.spotId) || null;
+  return matches.length === 1 ? matches[0] : null;
 }
 function syncOfferBay(){
   var m = ownBay();
@@ -43,7 +63,7 @@ function rangeText(): string{
   return txt + ', ' + (o.allDay ? 'весь день' : o.t1 + '–' + o.t2);
 }
 function calHtml(): string{
-  var cm = offer.cm, first = new Date(cm.y, cm.m, 1), start = (first.getDay()+6)%7, dim = new Date(cm.y, cm.m+1, 0).getDate(), tdy = ymd(new Date()), i;
+  var cm = offer.cm, first = new Date(cm.y, cm.m, 1), start = (first.getDay()+6)%7, dim = new Date(cm.y, cm.m+1, 0).getDate(), tdy = offerToday(), i;
   var h = '<div class="cal"><div class="cal-h"><button type="button"'+A('cal','-1')+' aria-label="Предыдущий месяц">‹</button><b>'+MON[cm.m]+' '+cm.y+'</b><button type="button"'+A('cal','1')+' aria-label="Следующий месяц">›</button></div><div class="cal-g">' +
     ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(function(d){ return '<span class="dw">'+d+'</span>'; }).join('');
   for(i = 0; i < start; i++) h += '<span></span>';
@@ -55,13 +75,17 @@ function calHtml(): string{
   return h + '</div></div>';
 }
 function priceErr(): string{
-  var o = offer, lim = LIMITS[o.fmt];
-  if(o.fmt === 'free' || !lim) return '';
-  var v = parseP(o[PRICE_KEYS[o.fmt]]);
-  if(isNaN(v)) return 'Введите цену';
-  if(v < lim[0] || v > lim[1]) return 'Цена за час от '+lim[0]+' до '+lim[1]+' Br';
-  return '';
+  const o = offer;
+  if(o.fmt === 'free') return '';
+  const text = o[PRICE_KEYS[o.fmt]].trim();
+  if(!/^(?:\d+(?:[.,]\d{1,2})?|[.,]\d{1,2})$/.test(text)) return 'Введите цену с точностью до двух знаков после запятой';
+  const value = Number(text.replace(',', '.'));
+  if(o.fmt === 'hour' && (value < LIMITS.hour[0] || value > LIMITS.hour[1])) {
+    return 'Цена за час от '+LIMITS.hour[0]+' до '+LIMITS.hour[1]+' Br';
+  }
+  return value <= 0 || value > 99999.99 ? 'Цена должна быть больше 0 и не выше 99 999,99 Br' : '';
 }
+
 function priceField(key: MestoPriceKey, label: string, id: string, hint?: string): string{
   var err = (offer.fmt === 'hour' && key === 'hp') ? priceErr() : '';
   return '<div class="field" style="margin-bottom:12px"><label class="lbl" for="'+id+'" style="font-weight:500;font-size:14px">'+label+'</label><div class="inp'+(err ? ' bad' : '')+'"><input id="'+id+'" type="text" inputmode="decimal" autocomplete="off" value="'+esc(offer[key])+'" placeholder="0,00"'+(err ? ' aria-invalid="true"' : '')+'><span>Br</span></div>' +
@@ -72,7 +96,7 @@ function previewListing(): MestoListing | null{
   var o = offer, z = zone(o.zone), l: MestoListing = {id:'prev', title:o.ev ? 'Место с зарядкой' : 'Место во дворе', zone:o.zone, spotId:o.spotId || undefined, bay:z ? z.bays.findIndex(function(b){return b.id===o.spotId;}) : -1, num:o.spot, street:o.street, owner:state.user ? state.user.name : 'Вы', rating:'', whenText:rangeText() || 'выберите даты', avail:[], walk:3, cov:false, ev:o.ev, mine:true}, v;
   if(!z || !o.spotId) return null;
   if(o.fmt === 'free') l.free = true;
-  else { v = parseP(o[PRICE_KEYS[o.fmt]]); if(isNaN(v)) return null; l[o.fmt] = v; }
+  else { v = parseP(o[PRICE_KEYS[o.fmt]]); if(priceErr()) return null; l[o.fmt] = v; }
   return l;
 }
 function previewHtml(){ var l = previewListing(); return l ? card(l, true) : '<p class="muted sm" style="margin:0 4px 12px">Введите цену, здесь появится карточка.</p>'; }
@@ -81,10 +105,36 @@ function whereHtml(){
   return '<div class="spotrow"><div class="sn">№'+o.spot+'</div><div class="sb"><b>Ваше место</b><span>'+esc(st ? st.name : '')+' · '+esc(z?.name || '')+'</span></div></div>' +
     '<p class="hint" style="margin:8px 0 0">Место берётся из вашего аккаунта. <button type="button" class="linkbtn" data-oa="go">Изменить в аккаунте</button></p>';
 }
+function offerNotice(message: string, button = 'Перейти в аккаунт'): string {
+  return '<h1 class="h1">Сдать своё место</h1><section class="card"><p class="lbl">'+esc(message)+
+    '</p><button type="button" class="cta" data-oa="go">'+esc(button)+'</button></section>';
+}
+
+function publicationGate(user: MestoUser): string {
+  if(!user.pid) return 'Добавьте идентификационный номер в личном кабинете';
+  if(!ownBay()) return user.owner?.spotId ? 'Проверьте или заново выберите место в аккаунте' : 'Укажите своё парковочное место';
+  switch(user.owner?.status){
+    case 'verified': return '';
+    case 'pending': return 'Право собственности проверяется. Публикация станет доступна после подтверждения.';
+    case 'rejected': return 'Исправьте замечания и повторно отправьте документы';
+    default: return 'Добавьте документы и отправьте заявку на проверку';
+  }
+}
+
 function offerView(){
   if(!state.user)return '<section class="card" role="status">Проверяем вход…</section>';
-  if(SPOT_DATA.status!=='ready')return '<section class="card">Дождитесь загрузки мест на вкладке «Карта».</section>';syncOfferBay();
-  if(!offer.spotId)return '<h1 class="h1">Сдать своё место</h1><section class="card"><div class="lbl">Сначала укажите своё место</div><p class="muted sm" style="margin:6px 0 12px">Сдавать можно только своё место. В аккаунте отметьте, что вы владелец, выберите улицу и номер места, как в документах.</p><button type="button" class="cta" data-oa="go">Указать место в аккаунте</button></section>';
+  if(SPOT_DATA.status!=='ready')return '<section class="card">Дождитесь загрузки мест на вкладке «Карта».</section>';
+  syncOfferBay();
+  if(live('listings')){
+    const existing = offer.spotId && allListings().find(item => item.spotId === offer.spotId);
+    if(existing){
+      return existing.mine
+        ? '<h1 class="h1">Место уже опубликовано</h1>'+card(existing, true)
+        : offerNotice('Для этого места уже есть объявление');
+    }
+    const reason = publicationGate(state.user);
+    if(reason) return offerNotice(reason);
+  } else if(!offer.spotId) return offerNotice('Сначала укажите своё место', 'Указать место в аккаунте');
   var o = offer, fmt = function(k: MestoRentalFormat, name: string){ return '<button type="button" class="chip"'+A('fmt',k)+' aria-pressed="'+(o.fmt === k)+'">'+name+'</button>'; };
   var pf = o.fmt === 'hour' ? priceField('hp', 'Цена за час', 'of-hp', 'От '+LIMITS.hour[0]+' до '+LIMITS.hour[1]+' Br в час. Диапазон задаёт платформа, чтобы цены оставались честными.')
     : o.fmt === 'day' ? priceField('dp', 'Цена за сутки', 'of-dp') : o.fmt === 'month' ? priceField('mp', 'Цена за месяц', 'of-mp') : '<p class="muted sm">Место отдаёте бесплатно, например соседям.</p>';
@@ -99,9 +149,10 @@ function offerView(){
     '<div class="field" style="margin-bottom:0"><div class="lbl">4. Детали</div><label class="opt"><input type="checkbox" class="sw" id="of-ev"'+(o.ev?' checked':'')+'><span>Есть зарядка для электромобиля</span></label><p class="hint" style="margin-top:0">Номер, улица и зона видны всем в объявлении: так гость точно знает, куда ехать.</p></div></section>' +
     '<div class="lbl" style="margin:4px 4px 8px">Так увидят ваше место</div><div id="prev">'+previewHtml()+'</div>' +
     '<section class="card"><div class="lbl" style="margin-bottom:10px">Как оформляется сделка</div><ol class="steps"><li>Гость отправляет запрос и принимает условия.</li><li>Вы подтверждаете запрос в приложении.</li><li>'+(live('listings') ? 'Бронь появится в аккаунте водителя.' : 'Договор формируется сам из данных обеих сторон и принимается онлайн. Бумаги не нужны.')+'</li></ol></section>' +
-    ownCall('gate','') +
+    (live('listings') ? '' : ownCall('gate','')) +
     consentHtml('publish', PUB_DOCS) +
-    '<button type="button" class="cta" style="margin-top:6px"'+A('publish')+'>Опубликовать</button>';
+    '<button type="button" class="cta" style="margin-top:6px"'+A('publish')+(publication?.user === state.user
+      ? ' disabled aria-busy="true">Проверяем данные и публикуем…' : '>Опубликовать')+'</button>';
 }
 
 function syncText(){}
@@ -125,35 +176,74 @@ act('cd', function(v){
   else { offer.to = v; }
   render();
 });
-act('publish', function(){
-  var pv = previewListing();
-  if(!state.user){ AUTH.needAccount('Чтобы сдать место, войдите в аккаунт'); return; }
-  if(publishingUser === state.user) return;
-  if(!state.user.pid){ AUTH.needPassport(live('listings') ? 'Чтобы сдавать место, добавьте идентификационный номер для договора' : 'Чтобы сдавать место, добавьте паспортные данные для договора'); return; }
-  if(!ownBay()){ toast('Укажите своё место в аккаунте'); ownCall('go'); return; }
-  if(live('listings') ? state.user.owner?.status !== 'verified' : !ownCall('canPublish', true)){ toast('Сначала подтвердите, что вы владелец места'); ownCall('go'); return; }
+act('publish', async function(){
+  const user = state.user;
+  if(!user){ AUTH.needAccount('Чтобы сдать место, войдите в аккаунт'); return; }
+  if(publication?.user === user) return;
+  const server = live('listings');
+  if(!user.pid){ AUTH.needPassport(server ? 'Добавьте идентификационный номер' : 'Добавьте паспортные данные'); return; }
+  if(!ownBay()){ toast('Проверьте своё место в аккаунте'); ownCall('go'); return; }
+  if(server ? !!publicationGate(user) : !ownCall('canPublish', true)){
+    toast(server ? publicationGate(user) : 'Сначала подтвердите, что вы владелец места'); return;
+  }
   if(!offer.from){ toast('Выберите даты, когда место свободно'); return; }
-  if(live('listings') && offer.fmt !== 'hour' && !offer.allDay){
-    toast('Для этого тарифа выберите весь день'); return;
+  if(server && (offer.from < offerToday() || (offer.to && offer.to < offer.from))){
+    toast('Проверьте даты аренды'); return;
   }
-  var pe = priceErr(); if(pe){ toast(pe); return; }
-  if(!pv){ toast('Введите цену'); return; }
-  if(!offer.spotId){ toast('Выберите место'); return; }
-  if(allListings().some(function(l){ return l.spotId === offer.spotId; })){ toast('Это место уже сдаётся. Выберите другое'); return; }
-  var ce = consentCheck('publish', PUB_DOCS); if(ce){ toast(ce); return; }
-  var l: MestoListing = {id:'m'+(state.nextId++), mine:true, title:pv.title, zone:offer.zone, spotId:offer.spotId, bay:pv.bay, num:offer.spot, street:offer.street, owner:state.user.name, rating:'', whenText:rangeText(), avail:[], walk:3, cov:false, ev:offer.ev};
-  if(pv.free) l.free = true;
-  for(const k of ['hour', 'day', 'month'] as const){ if(pv[k]) l[k] = pv[k]; }
+  if(server && !offer.allDay){
+    if(offer.fmt !== 'hour'){ toast('Для этого тарифа выберите весь день'); return; }
+    if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(offer.t1) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(offer.t2) || offer.t1 >= offer.t2){
+      toast('Выберите время начала и окончания аренды'); return;
+    }
+  }
+  const pe = priceErr(); if(pe){ toast(pe); return; }
+  const preview = previewListing(), spotId = offer.spotId;
+  if(!preview || !spotId){ toast('Выберите место'); return; }
+  if(allListings().some(l => l.spotId === spotId)){ toast('Это место уже сдаётся'); return; }
+  const ce = consentCheck('publish', PUB_DOCS); if(ce){ toast(ce); return; }
+  const draft: MestoPublishOffer = {spotId, zone:offer.zone, street:offer.street, spot:offer.spot,
+    from:offer.from, to:offer.to, allDay:offer.allDay, t1:offer.t1, t2:offer.t2,
+    free:offer.fmt === 'free', hour:offer.fmt === 'hour', day:offer.fmt === 'day', month:offer.fmt === 'month',
+    hp:offer.hp, dp:offer.dp, mp:offer.mp, ev:offer.ev, num:String(offer.spot)};
+  const operation = {user};
+  publication = operation;
+  function active(){ return publication === operation && state.user === user; }
   function finish(ok: boolean){
-    publishingUser = null;
-    if(!ok) return;
-    consentReset('publish'); offer.own = false; offer.from = null; offer.to = null;
-    state.tab = 'rent'; render(true); toast('Место опубликовано');
+    if(publication !== operation) return;
+    publication = null;
+    if(state.user !== user) return;
+    if(ok){
+      consentReset('publish'); offer.own = false; offer.from = null; offer.to = null;
+      if(state.tab === 'offer' || !server){ state.tab = 'rent'; render(true); }
+      toast('Место опубликовано');
+    } else if(state.tab === 'offer') render();
   }
-  if(live('listings')) publishingUser = state.user;
-  else state.mine.unshift(l);
-  emit('publish', {listing:l, offer:{spotId:offer.spotId, zone:offer.zone, street:offer.street, spot:offer.spot, from:offer.from, to:offer.to, allDay:offer.allDay, t1:offer.t1, t2:offer.t2, free:offer.fmt === 'free', hour:offer.fmt === 'hour', day:offer.fmt === 'day', month:offer.fmt === 'month', hp:offer.hp, dp:offer.dp, mp:offer.mp, ev:offer.ev, num:String(offer.spot)}, done:finish} satisfies MestoPublishEvent);
-  if(!live('listings')) finish(true);
+
+  if(!server){
+    state.mine.unshift({...preview, id:'m'+(state.nextId++)});
+    finish(true);
+    return;
+  }
+
+  render();
+  try {
+    if(live('owner')){
+      const owner = await OWNER_API.refresh();
+      if(!active()) return;
+      if(!owner?.on || owner.status !== 'verified' || owner.parking !== draft.street ||
+          String(owner.place).trim() !== String(draft.spot) || (owner.spotId && owner.spotId !== spotId)){
+        toast(publicationGate(user) || 'Данные места изменились. Проверьте владельца и место в аккаунте.');
+        finish(false);
+        return;
+      }
+    }
+    emit('publish', {listing:preview, offer:draft, done:finish} satisfies MestoPublishEvent);
+  } catch(error) {
+    if(active()){
+      API.say(error);
+      finish(false);
+    }
+  }
 });
 
 onChange('of-st', function(el){ var st = street(el.value); if(!st) return; offer.street = st.id; selectOfferBay(zone(st.zones[0]),null); render(); });
