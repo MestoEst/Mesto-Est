@@ -18,8 +18,15 @@ class OwnerFlowTests(TestCase):
     def test_registration_review_and_publication(self):
         credentials = {"email": "owner@example.test", "password": "synthetic-password"}
         registration = {"surname": "Тестова", "name": "Анна", "phone": "+375290000000", **credentials}
-        self.assertEqual(self.client.post("/api/auth/register/", {**registration, "email": "bad"},
-                                         content_type="application/json").status_code, 400)
+        for invalid in (
+            {**registration, "email": "bad"},
+            {**registration, "phone": ""},
+            {**registration, "password": "short"},
+            {**registration, "phone": 123},
+            "{",
+        ):
+            self.assertEqual(self.client.post("/api/auth/register/", invalid,
+                                              content_type="application/json").status_code, 400)
         self.assertEqual(self.client.get("/api/me/").status_code, 401)
         self.assertEqual(self.client.get("/api/me/passport/").status_code, 401)
         registered = self.client.post("/api/auth/register/", registration, content_type="application/json")
@@ -53,7 +60,14 @@ class OwnerFlowTests(TestCase):
             "status": "verified",
         }, content_type="application/json").json()["status"], "draft")
         self.assertEqual(self.client.post("/api/me/owner/submit/").status_code, 400)
-        with patch.dict("os.environ", {"MESTO_DOCUMENT_KEYS": Fernet.generate_key().decode()}):
+        for invalid_file in (
+            SimpleUploadedFile("test.txt", b"synthetic document"),
+            SimpleUploadedFile("test.pdf", b"synthetic document"),
+        ):
+            invalid_upload = self.client.post("/api/me/owner/documents/", {"kind": "title", "file": invalid_file})
+            self.assertEqual(invalid_upload.status_code, 400)
+        document_keys = {"MESTO_DOCUMENT_KEYS": Fernet.generate_key().decode()}
+        with patch.dict("os.environ", document_keys):
             for kind in ("title", "tp"):
                 uploaded = self.client.post("/api/me/owner/documents/", {
                     "kind": kind, "file": SimpleUploadedFile("test.pdf", b"%PDF-1.0\nsynthetic document"),
@@ -70,12 +84,33 @@ class OwnerFlowTests(TestCase):
         admin.force_login(reviewer)
         profile = UserProfile.objects.get(user_id=owner_id)
         change_url = reverse("admin:main_userprofile_change", args=[profile.pk])
-        reviewed = admin.post(change_url, {"is_owner": "on", "owner_status": "verified",
-                                           "parking": "s1", "place": "1", "_save": "Сохранить"})
+        admin_form = {"is_owner": "on", "parking": "s1", "place": "1", "_save": "Сохранить"}
+        reason = "На тестовом документе не указан номер места"
+        rejected = admin.post(change_url, {**admin_form, "owner_status": "rejected", "reject_reason": reason})
+        self.assertEqual(rejected.status_code, 302)
+        rejected_profile = self.client.get("/api/me/owner/").json()
+        self.assertEqual(rejected_profile["status"], "rejected")
+        self.assertEqual(rejected_profile["reject_reason"], reason)
+        self.assertEqual(self.client.post("/api/listings/", offer, content_type="application/json").status_code, 403)
+        with patch.dict("os.environ", document_keys):
+            replacement = self.client.post("/api/me/owner/documents/", {
+                "kind": "title", "file": SimpleUploadedFile("corrected.pdf", b"%PDF-1.0\nsynthetic correction"),
+            })
+        self.assertEqual(replacement.status_code, 201)
+        resubmitted = self.client.post("/api/me/owner/submit/").json()
+        self.assertEqual(resubmitted["status"], "pending")
+        self.assertEqual(resubmitted["reject_reason"], "")
+        reviewed = admin.post(change_url, {**admin_form, "owner_status": "verified"})
         self.assertEqual(reviewed.status_code, 302)
         self.assertEqual(self.client.get("/api/me/owner/").json()["status"], "verified")
 
-        for changes in ({"hour_price": "3.501"}, {"date_to": "2000-01-01"}, {"time_to": "09:00"}):
+        for changes in (
+            {"hour_price": "3.501"}, {"hour_price": "0"}, {"hour_price": "-1"},
+            {"hour_price": "26"}, {"hour_price": "abc"}, {"hour_price": None},
+            {"date_from": "2000-01-01"}, {"date_to": "2000-01-01"},
+            {"time_to": "08:00"}, {"time_to": "09:00"}, {"time_to": None},
+            {"hour_price": None, "day_price": "12.00"},
+        ):
             self.assertEqual(self.client.post("/api/listings/", {**offer, **changes},
                                               content_type="application/json").status_code, 400)
         response = self.client.post("/api/listings/", offer, content_type="application/json")
@@ -90,5 +125,10 @@ class OwnerFlowTests(TestCase):
                                           content_type="application/json").status_code, 200)
         self.assertEqual([(row["id"], row["mine"]) for row in self.client.get("/api/listings/").json()],
                          [(listing_id, True)])
-        self.assertEqual([(row["id"], row["mine"]) for row in Client().get("/api/listings/").json()],
-                         [(listing_id, False)])
+        driver = Client()
+        driver_registration = driver.post("/api/auth/register/", {**registration, "email": "driver@example.test"},
+                                          content_type="application/json")
+        self.assertEqual(driver_registration.status_code, 201)
+        for _ in range(2):
+            self.assertEqual([(row["id"], row["mine"]) for row in driver.get("/api/listings/").json()],
+                             [(listing_id, False)])
